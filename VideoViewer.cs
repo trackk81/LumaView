@@ -77,8 +77,8 @@ static class MediaFiles {
     }
     // Some Windows installations lack a shell thumbnail provider for MOV, MKV or HEVC.
     static Bitmap ReadDecoderThumbnail(string path){
-        string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"video-runtime","mpv.exe");
-        if(!File.Exists(exe))return null;
+        string exe=VideoRuntime.Executable;
+        if(exe==null)return null;
         var start=new ProcessStartInfo(exe){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,
             WorkingDirectory=Path.GetDirectoryName(exe),
@@ -214,11 +214,41 @@ sealed class VideoDialOverlay : Form {
         }finally{DeleteDC(dc);}
     }
 }
+// Vector drawing stays sharp at different Windows display scales and does not
+// depend on an emoji/font being installed. The native button keeps focus/hover UI.
+sealed class VideoSpeakerButton : Button {
+    bool silent;
+    public bool Silent{get{return silent;}set{if(silent!=value){silent=value;Invalidate();}}}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        var g=e.Graphics;var state=g.Save();
+        try{
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float scale=Math.Min(ClientSize.Width/32f,ClientSize.Height/26f);
+            g.TranslateTransform((ClientSize.Width-28*scale)/2,(ClientSize.Height-24*scale)/2);g.ScaleTransform(scale,scale);
+            Color ink=Enabled?ForeColor:SystemColors.GrayText;
+            using(var brush=new SolidBrush(ink))g.FillPolygon(brush,new[]{new PointF(3,9),new PointF(8,9),new PointF(14,4),new PointF(14,20),new PointF(8,15),new PointF(3,15)});
+            using(var pen=new Pen(ink,1.7f)){
+                pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                if(silent){g.DrawLine(pen,19,8,25,16);g.DrawLine(pen,19,16,25,8);}
+                else{g.DrawArc(pen,12,7,10,10,-60,120);g.DrawArc(pen,11,3,17,18,-60,120);}
+            }
+        }finally{g.Restore(state);}
+    }
+}
 sealed class VideoViewer : MediaViewerForm {
     readonly VideoSurface host=new VideoSurface();
     readonly ToolStrip tools=new ViewerToolStrip();
     readonly Label title=new Label(),details=new Label(),timing=new Label();
     readonly VideoTimeline seek=new VideoTimeline();
+    readonly TrackBar volume=new TrackBar{Minimum=0,Maximum=100,TickStyle=TickStyle.None,Dock=DockStyle.Fill,AutoSize=false,AccessibleName="볼륨 / Volume",Name="videoVolume"};
+    readonly Label volumeText=new Label{Dock=DockStyle.Right,Width=38,TextAlign=ContentAlignment.MiddleRight};
+    readonly VideoSpeakerButton mute=new VideoSpeakerButton{Dock=DockStyle.Left,Width=36,FlatStyle=FlatStyle.Flat,AccessibleName="음소거 / Mute",Name="videoMute"};
+    readonly Label hdrBadge=new Label{Text="HDR",Dock=DockStyle.Right,Width=44,TextAlign=ContentAlignment.MiddleCenter,BackColor=Color.FromArgb(74,60,25),ForeColor=Color.FromArgb(255,218,117),Visible=false,Name="videoHdrBadge",AccessibleName="HDR 영상 / HDR video"};
+    readonly ToolTip audioTips=new ToolTip();
+    bool sourceHdr;
+    bool syncingAudio,audioChanged;
+    string sourceColor="",outputColor="";
     readonly Timer timer=new Timer{Interval=33};
     readonly Queue<int> frames=new Queue<int>();
     readonly FullscreenChrome chrome;
@@ -269,13 +299,21 @@ sealed class VideoViewer : MediaViewerForm {
         play=Button(Ui.T("Ⅱ 일시정지"),Toggle);Button(Ui.T("−5초"),delegate{Seek(-5);});Button(Ui.T("+5초"),delegate{Seek(5);});Button(Ui.T("처음으로"),Restart);
         Button(Ui.T("◀ 프레임 (D)"),delegate{StepFrame(-1);});Button(Ui.T("프레임 ▶ (F)"),delegate{StepFrame(1);});
         var flip=new ToolStripDropDownButton(Ui.T("반전"));flip.DropDownItems.Add(Ui.T("좌우 반전"),null,delegate{flipHorizontal=!flipHorizontal;ApplyFlip();});flip.DropDownItems.Add(Ui.T("상하 반전"),null,delegate{flipVertical=!flipVertical;ApplyFlip();});tools.Items.Add(flip);
-        var mute=Button(Ui.T("음소거"),delegate{muted=!muted;Send("set_property","mute",muted);});mute.CheckOnClick=true;
-        tools.Items.Add(new ToolStripLabel(Ui.T("볼륨")));var volume=new TrackBar{Minimum=0,Maximum=100,Value=50,TickStyle=TickStyle.None,Width=110,Height=26};volume.ValueChanged+=delegate{Send("set_property","volume",volume.Value);};tools.Items.Add(new ToolStripControlHost(volume));
+        volume.Value=Ui.VideoVolume;muted=Ui.VideoMuted;UpdateAudio();
+        volume.ValueChanged+=delegate{UpdateAudio();if(syncingAudio)return;audioChanged=true;Ui.VideoVolume=volume.Value;Send("set_property","volume",volume.Value);if(muted&&volume.Value>0)SetMute(false);};
+        mute.Click+=delegate{SetMute(!muted);host.Focus();};
         detailsButton=Button(Ui.T("상세 정보"),delegate{});detailsButton.CheckOnClick=true;detailsButton.ToolTipText=Ui.T("상세 정보")+" ("+Shortcuts.Format("details")+")";
         detailsButton.CheckedChanged+=delegate{details.Visible=detailsButton.Checked;};
         title.Height=28;title.Padding=new Padding(12,4,0,0);details.Height=64;details.Padding=new Padding(12,6,0,0);details.Visible=false;
-        var bottom=new Panel{Height=48,BackColor=Color.FromArgb(38,42,48),Padding=new Padding(8)};
-        timing.Dock=DockStyle.Right;timing.Width=280;timing.TextAlign=ContentAlignment.MiddleCenter;bottom.Controls.Add(seek);bottom.Controls.Add(timing);
+        var bottom=new Panel{Height=78,BackColor=Color.FromArgb(38,42,48),Padding=new Padding(8)};
+        var audioRow=new Panel{Dock=DockStyle.Bottom,Height=30};
+        var audioControls=new Panel{Dock=DockStyle.Right,Width=184};
+        audioControls.Controls.Add(volume);audioControls.Controls.Add(mute);audioControls.Controls.Add(volumeText);
+        timing.Dock=DockStyle.Fill;timing.TextAlign=ContentAlignment.MiddleLeft;
+        audioRow.Controls.Add(timing);audioRow.Controls.Add(hdrBadge);audioRow.Controls.Add(audioControls);
+        audioTips.SetToolTip(hdrBadge,ComponentSetup.Say("HDR 원본 영상 · 화면에 맞춰 HDR 출력 또는 SDR 톤 매핑","HDR source video · HDR output or SDR tone mapping for your display"));
+        bottom.Controls.Add(seek);bottom.Controls.Add(audioRow);
+        InstallDropTarget(this);InstallDropTarget(host);InstallDropTarget(tools);InstallDropTarget(title);InstallDropTarget(details);InstallDropTarget(bottom);InstallDropTarget(seek);InstallDropTarget(audioRow);InstallDropTarget(timing);InstallDropTarget(audioControls);InstallDropTarget(volume);InstallDropTarget(mute);InstallDropTarget(volumeText);InstallDropTarget(hdrBadge);
         seek.MouseDown+=delegate{if(!ready)return;dragging=true;resumeAfterScrub=!paused&&!ended;paused=true;Send("set_property","pause",true);UpdatePlay();};
         seek.Scroll+=delegate{SeekAbsolute();};
         seek.MouseUp+=delegate{if(!dragging)return;dragging=false;SeekAbsolute();};
@@ -287,15 +325,64 @@ sealed class VideoViewer : MediaViewerForm {
         LocationChanged+=delegate{dialDirty=true;};
         chrome=new FullscreenChrome(this,tools,bottom,delegate(Keys key){var msg=new Message();return ProcessCmdKey(ref msg,key);});chrome.AddTop(details);chrome.AddTop(title);
         DockWindowControls();
+        // The chrome applies the general theme; keep the source HDR marker distinct.
+        hdrBadge.BackColor=Color.FromArgb(74,60,25);hdrBadge.ForeColor=Color.FromArgb(255,218,117);
         HandleCreated+=delegate{ModernUi.TitleBar(this);};
         player=new MpvPlayer(this);player.Message+=OnPlayerMessage;player.Failed+=ShowFailure;
         timer.Tick+=delegate{UpdateTimeline();DrainNavigation();if(dialDirty)DrawDial();};
         Shown+=delegate{
+            // These controls move between the viewer and owned overlays. Measure
+            // the final font instead of assuming the original 96-DPI widths.
+            audioRow.Height=Math.Max(30,volumeText.Font.Height+12);
+            volumeText.Width=TextRenderer.MeasureText("100%",volumeText.Font).Width+8;
+            hdrBadge.Width=TextRenderer.MeasureText("HDR",hdrBadge.Font).Width+16;
+            mute.Width=audioRow.Height+6;
+            audioControls.Width=mute.Width+volumeText.Width+Math.Max(80,volumeText.Font.Height*5);
+            bottom.Height=audioRow.Height+Math.Max(28,volumeText.Font.Height+10)+bottom.Padding.Vertical;
             if(placement.FullscreenBounds.HasValue){ToggleFullscreen();Bounds=placement.FullscreenBounds.Value;}
             if(folderFiles!=null){dialInput.ResumeDrag(host);RevealDial();}
             startup=player.Start(host.Handle);LoadCurrent();timer.Start();
         };
-        FormClosed+=delegate{closing=true;loadVersion++;timer.Stop();timer.Dispose();sidebar.Dispose();dialOverlay.Dispose();chrome.Dispose();player.Dispose();};
+        FormClosed+=delegate{closing=true;loadVersion++;timer.Stop();timer.Dispose();sidebar.Dispose();dialOverlay.Dispose();chrome.Dispose();player.Dispose();audioTips.Dispose();if(audioChanged){try{Ui.Save(Ui.Language,Ui.Theme);}catch(IOException){}catch(UnauthorizedAccessException){}};};
+    }
+    void UpdateAudio(){volumeText.Text=volume.Value+"%";mute.Silent=muted||volume.Value==0;mute.AccessibleName=muted?ComponentSetup.Say("음소거 해제","Unmute"):Ui.T("음소거");audioTips.SetToolTip(mute,mute.AccessibleName+" (M)");mute.BackColor=muted?Color.FromArgb(70,90,110):Color.FromArgb(38,42,48);}
+    void SetSourceVideo(Dictionary<string,object> video){
+        sourceColor=ColorDescription(video);object gamma;
+        sourceHdr=video!=null&&video.TryGetValue("gamma",out gamma)&&(Convert.ToString(gamma)=="pq"||Convert.ToString(gamma)=="hlg");
+        hdrBadge.Visible=ready&&sourceHdr;
+    }
+    void SetMute(bool value){muted=value;Ui.VideoMuted=value;audioChanged=true;UpdateAudio();Send("set_property","mute",value);}
+    static string ColorDescription(Dictionary<string,object> video){
+        if(video==null)return "";object value;
+        string gamma=video.TryGetValue("gamma",out value)?Convert.ToString(value):"";
+        string primaries=video.TryGetValue("primaries",out value)?Convert.ToString(value):"";
+        if(String.IsNullOrEmpty(gamma))return "";
+        string label=gamma=="pq"?"HDR10 / PQ":gamma=="hlg"?"HDR / HLG":gamma=="linear"?"Linear":"SDR";
+        return label+(String.IsNullOrEmpty(primaries)?"":" ("+primaries+")");
+    }
+    void InstallDropTarget(Control control){
+        control.AllowDrop=true;
+        control.DragEnter+=VideoDragEnter;control.DragOver+=VideoDragEnter;
+        control.DragDrop+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop))OpenDroppedFiles(e.Data.GetData(DataFormats.FileDrop) as string[]);};
+    }
+    void VideoDragEnter(object sender,DragEventArgs e){
+        var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
+        e.Effect=paths!=null&&paths.Any(p=>MediaFiles.IsVideo(p)&&File.Exists(p))?(e.AllowedEffect&DragDropEffects.Copy):DragDropEffects.None;
+    }
+    internal void OpenDroppedFiles(string[] paths){
+        if(closing||paths==null)return;
+        string path=paths.FirstOrDefault(p=>!String.IsNullOrEmpty(p)&&MediaFiles.IsVideo(p)&&File.Exists(p));
+        if(path==null)return;
+        try{
+            path=Path.GetFullPath(path);
+            string[] nearby;
+            try{nearby=MediaFiles.ListImagesAndVideos(Path.GetDirectoryName(path));}
+            catch(IOException){nearby=new[]{path};}catch(UnauthorizedAccessException){nearby=new[]{path};}
+            if(!nearby.Contains(path,StringComparer.OrdinalIgnoreCase))nearby=new[]{path};
+            WheelFiles=nearby;files=nearby.Where(MediaFiles.IsVideo).ToArray();
+            index=Array.FindIndex(files,p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase));
+            dialInput.Reset();sidebar.Hide();dialOverlay.Hide();LoadCurrent();Activate();host.Focus();
+        }catch(Exception ex){details.Visible=true;details.Text=ex.Message;}
     }
     void RevealDial(){if(Ui.WheelSidebarEnabled)sidebar.Reveal(WheelFiles,wheelIndex,null);}
     void DrawDial(){
@@ -351,7 +438,7 @@ sealed class VideoViewer : MediaViewerForm {
     async void Send(params object[] command){try{if(startup!=null)await startup;if(!closing)await player.Command(command);}catch(Exception ex){if(!closing)ShowFailure(ex.Message);}}
     async void LoadCurrent(){
         int version=++loadVersion;player.CancelNavigation();pendingSeek=seekTarget=null;frames.Clear();dragging=resumeAfterScrub=false;
-        current=files[index];ready=false;paused=false;ended=false;duration=position=frameRate=0;width=height=0;codec=hardware="";flipHorizontal=flipVertical=false;
+        current=files[index];ready=false;sourceHdr=false;hdrBadge.Visible=false;paused=false;ended=false;duration=position=frameRate=0;width=height=0;codec=hardware=sourceColor=outputColor="";flipHorizontal=flipVertical=false;
         wheelIndex=Array.IndexOf(WheelFiles,current);sidebar.Select(WheelFiles,wheelIndex,null);
         seek.Value=0;seek.Enabled=false;timing.Text=Ui.T("불러오는 중…");title.Text=Path.GetFileName(current);Text=AppUpdater.WindowTitle(title.Text);details.Text="";UpdatePlay();
         try{await startup;if(closing||version!=loadVersion)return;await player.Command("set_property","vf","");if(closing||version!=loadVersion)return;await player.Command("loadfile",current,"replace");}
@@ -364,7 +451,7 @@ sealed class VideoViewer : MediaViewerForm {
             string path=Convert.ToString(await Property("path"));if(closing||version!=loadVersion||!String.Equals(path,current,StringComparison.OrdinalIgnoreCase))return;
             double nextDuration=Number(await Property("duration")),nextRate=Number(await Property("estimated-vf-fps")),nextPosition=Number(await Property("time-pos"));string nextCodec=Convert.ToString(await Property("video-codec")),nextHardware=Convert.ToString(await Property("hwdec-current"));
             var video=await Property("video-params") as Dictionary<string,object>;int nextWidth=video==null?0:Convert.ToInt32(video["w"]),nextHeight=video==null?0:Convert.ToInt32(video["h"]);
-            if(closing||version!=loadVersion)return;duration=nextDuration;frameRate=nextRate;position=nextPosition;codec=nextCodec;hardware=nextHardware;width=nextWidth;height=nextHeight;ready=true;seek.Enabled=duration>0;paused=false;await player.Command("set_property","pause",false);
+            if(closing||version!=loadVersion)return;duration=nextDuration;frameRate=nextRate;position=nextPosition;codec=nextCodec;hardware=nextHardware;width=nextWidth;height=nextHeight;ready=true;SetSourceVideo(video);seek.Enabled=duration>0;paused=false;await player.Command("set_property","pause",false);
             if(closing||version!=loadVersion)return;title.Text=Path.GetFileName(current)+"  ·  "+width+" × "+height;UpdateDetails();UpdatePlay();host.Focus();
         }catch(Exception ex){if(!closing&&version==loadVersion)ShowFailure(ex.Message);}
     }
@@ -374,6 +461,18 @@ sealed class VideoViewer : MediaViewerForm {
         if(kind=="end-file"&&Convert.ToString(data["reason"])=="error"){ShowFailure("파일을 읽을 수 없습니다. "+player.LastError);return;}
         if(kind!="property-change"||!data.TryGetValue("data",out value)||value==null)return;
         string name=Convert.ToString(data["name"]);
+        if(name=="dropped-files"){
+            var drop=value as Dictionary<string,object>;object items;
+            if(drop!=null&&drop.TryGetValue("files",out items)){
+                var paths=items as System.Collections.IEnumerable;
+                if(paths!=null)OpenDroppedFiles(paths.Cast<object>().Select(Convert.ToString).ToArray());
+            }
+            return;
+        }
+        if(name=="volume"){syncingAudio=true;try{volume.Value=Math.Max(0,Math.Min(100,(int)Math.Round(Number(value))));}finally{syncingAudio=false;}UpdateAudio();}
+        if(name=="mute"){muted=Convert.ToBoolean(value);UpdateAudio();}
+        if(name=="video-params"){SetSourceVideo(value as Dictionary<string,object>);if(ready)UpdateDetails();}
+        if(name=="video-target-params"){outputColor=ColorDescription(value as Dictionary<string,object>);if(ready)UpdateDetails();}
         if(name=="time-pos")position=Number(value);
         if(name=="duration")duration=Number(value);
         if(name=="pause"&&!dragging&&!navigating){paused=Convert.ToBoolean(value);UpdatePlay();}
@@ -382,11 +481,12 @@ sealed class VideoViewer : MediaViewerForm {
         if(name=="hwdec-current"){hardware=Convert.ToString(value);if(ready)UpdateDetails();}
     }
     static double Number(object value){return value==null?0:Convert.ToDouble(value,System.Globalization.CultureInfo.InvariantCulture);}
-    void ShowFailure(string error){if(closing)return;ready=false;paused=true;seek.Enabled=false;pendingSeek=seekTarget=null;frames.Clear();resumeAfterScrub=false;player.CancelNavigation();play.Text=Ui.T("재생 불가");details.Visible=true;details.Text=error;title.Text=Ui.T("재생할 수 없는 영상: ")+Path.GetFileName(current);}
+    void ShowFailure(string error){if(closing)return;ready=false;sourceHdr=false;hdrBadge.Visible=false;paused=true;seek.Enabled=false;pendingSeek=seekTarget=null;frames.Clear();resumeAfterScrub=false;player.CancelNavigation();play.Text=Ui.T("재생 불가");details.Visible=true;details.Text=error;title.Text=Ui.T("재생할 수 없는 영상: ")+Path.GetFileName(current);}
     void UpdatePlay(){play.Text=ended?Ui.T("▶ 다시 재생"):paused?Ui.T("▶ 재생"):Ui.T("Ⅱ 일시정지");}
-    void UpdateTimeline(){if(!ready)return;double shown=pendingSeek??seekTarget??position;if(!dragging&&duration>0)seek.Value=Math.Max(0,Math.Min(10000,(int)(shown/duration*10000)));timing.Text=TimeText(dragging?duration*seek.Value/10000.0:shown)+" / "+TimeText(duration);}
+    void UpdateTimeline(){if(!ready)return;double shown=pendingSeek??seekTarget??position;if(!dragging&&duration>0)seek.Value=Math.Max(0,Math.Min(10000,(int)(shown/duration*10000)));double time=dragging?duration*seek.Value/10000.0:shown;string text=TimeText(time)+" / "+TimeText(duration);timing.Text=TextRenderer.MeasureText(text,timing.Font).Width>timing.Width?CompactTime(time)+" / "+CompactTime(duration):text;}
+    static string CompactTime(double seconds){var t=TimeSpan.FromSeconds(Math.Max(0,seconds));return (t.TotalHours>=1?((int)t.TotalHours)+":"+t.Minutes.ToString("00"):((int)t.TotalMinutes).ToString("00"))+":"+t.Seconds.ToString("00");}
     static string TimeText(double seconds){var t=TimeSpan.FromSeconds(Math.Max(0,seconds));return ((int)t.TotalHours).ToString("00")+":"+t.Minutes.ToString("00")+":"+t.Seconds.ToString("00")+"."+t.Milliseconds.ToString("000");}
-    void UpdateDetails(){try{var file=new FileInfo(current);details.Text=String.Format(Ui.T("파일: {0}  [{1}/{2}]\n크기: {3:N2} MB  ·  수정: {4:yyyy-MM-dd HH:mm:ss}  ·  영상: {5} × {6}  ·  길이: {7}"),file.Name,index+1,files.Length,file.Length/1048576.0,file.LastWriteTime,width,height,TimeText(duration))+"\nmpv / FFmpeg · "+codec+" · "+frameRate.ToString("0.###")+" fps · "+(String.IsNullOrEmpty(hardware)||hardware=="no"?"CPU":hardware);}catch(IOException){}}
+    void UpdateDetails(){try{var file=new FileInfo(current);details.Text=String.Format(Ui.T("파일: {0}  [{1}/{2}]\n크기: {3:N2} MB  ·  수정: {4:yyyy-MM-dd HH:mm:ss}  ·  영상: {5} × {6}  ·  길이: {7}"),file.Name,index+1,files.Length,file.Length/1048576.0,file.LastWriteTime,width,height,TimeText(duration))+"\nmpv / FFmpeg · "+codec+" · "+frameRate.ToString("0.###")+" fps · "+(String.IsNullOrEmpty(hardware)||hardware=="no"?"CPU":hardware)+" · "+sourceColor+(String.IsNullOrEmpty(outputColor)?"":" → "+outputColor);}catch(IOException){}}
     void Toggle(){if(!ready)return;if(ended){Restart();return;}resumeAfterScrub=false;paused=!paused;Send("set_property","pause",paused);UpdatePlay();}
     void Restart(){if(!ready)return;paused=true;Send("set_property","pause",true);resumeAfterScrub=true;QueueSeek(0);}
     void Seek(double delta){if(!ready||duration<=0)return;QueueSeek((pendingSeek??seekTarget??position)+delta);}
@@ -411,6 +511,6 @@ sealed class VideoViewer : MediaViewerForm {
     internal static double FrameTarget(double position,int direction,double fps,double length){double frame=Math.Floor(position*fps+.0001)+direction;return Math.Max(0,Math.Min(Math.Max(0,Math.Ceiling(length*fps)-1),frame))/fps;}
     void ApplyFlip(){string filter=flipHorizontal?(flipVertical?"hflip,vflip":"hflip"):(flipVertical?"vflip":"");Send("set_property","vf",filter);}
     void Next(int delta){int next=Math.Max(0,Math.Min(files.Length-1,index+delta));if(next!=index){index=next;LoadCurrent();}}
-    protected override bool ProcessCmdKey(ref Message msg,Keys key){if(Shortcuts.Matches("fullscreen",key)){ToggleFullscreen();return true;}if(Shortcuts.Matches("details",key)){detailsButton.PerformClick();return true;}switch(key){case Keys.Escape:Close();return true;case Keys.Space:Toggle();return true;case Keys.Left:Seek(-5);return true;case Keys.Right:Seek(5);return true;case Keys.D:StepFrame(-1);return true;case Keys.F:StepFrame(1);return true;case Keys.PageDown:Next(1);return true;case Keys.PageUp:Next(-1);return true;case Keys.Home:if(ready)QueueSeek(0);return true;}return base.ProcessCmdKey(ref msg,key);}
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){if(Shortcuts.Matches("fullscreen",key)){ToggleFullscreen();return true;}if(Shortcuts.Matches("details",key)){detailsButton.PerformClick();return true;}switch(key){case Keys.Escape:Close();return true;case Keys.Space:Toggle();return true;case Keys.M:SetMute(!muted);return true;case Keys.Up:volume.Value=Math.Min(100,volume.Value+5);return true;case Keys.Down:volume.Value=Math.Max(0,volume.Value-5);return true;case Keys.Left:Seek(-5);return true;case Keys.Right:Seek(5);return true;case Keys.D:StepFrame(-1);return true;case Keys.F:StepFrame(1);return true;case Keys.PageDown:Next(1);return true;case Keys.PageUp:Next(-1);return true;case Keys.Home:if(ready)QueueSeek(0);return true;}return base.ProcessCmdKey(ref msg,key);}
 }
 }

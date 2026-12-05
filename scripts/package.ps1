@@ -1,7 +1,13 @@
 param([string]$InnoCompiler, [switch]$IncludeInstaller, [switch]$CleanPortable)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (!(Test-Path -LiteralPath (Join-Path $root 'video-runtime\mpv.exe'))) { throw 'Missing bundled video runtime: video-runtime/mpv.exe' }
+$runtimeFiles=@('mpv.exe','d3dcompiler_43.dll','SOURCE.json','mpv\fonts.conf')
+foreach($name in $runtimeFiles) {
+    $path=Join-Path $root ('video-runtime\'+$name)
+    if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing HDR video runtime file: $name" }
+}
+$runtimeSource=Get-Content -LiteralPath (Join-Path $root 'video-runtime\SOURCE.json') -Raw | ConvertFrom-Json
+if ((Get-FileHash -LiteralPath (Join-Path $root 'video-runtime\mpv.exe') -Algorithm SHA256).Hash -ine $runtimeSource.binary_sha256) { throw 'Bundled HDR video runtime checksum mismatch' }
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $dist = Join-Path $root 'dist'
 $payload = Join-Path $dist ("payload-" + [Guid]::NewGuid().ToString('N'))
@@ -15,8 +21,14 @@ $converterTarget=New-Item -ItemType Directory -Path (Join-Path $payload 'model-c
 Copy-Item -LiteralPath (Join-Path $root 'model-converter\DollView.Convert.exe') -Destination $converterTarget.FullName
 $videoTarget=Join-Path $payload 'video-runtime'
 New-Item -ItemType Directory -Force -Path (Join-Path $videoTarget 'mpv') | Out-Null
-foreach ($name in @('mpv.exe','d3dcompiler_43.dll','SOURCE.json','mpv\fonts.conf')) { Copy-Item -LiteralPath (Join-Path $root ('video-runtime\'+$name)) -Destination (Join-Path $videoTarget $name) }
+foreach ($name in $runtimeFiles) { Copy-Item -LiteralPath (Join-Path $root ('video-runtime\'+$name)) -Destination (Join-Path $videoTarget $name) }
 & (Join-Path $PSScriptRoot 'copy-model-runtime.ps1') -Source (Join-Path $root 'model-viewer') -Destination (Join-Path $payload 'model-viewer')
+# Only application assets belong in either distribution. Never bundle local
+# playback fixtures or downloaded reference/test videos, even if copied to assets.
+foreach($file in Get-ChildItem -LiteralPath $payload -File -Recurse) {
+    $relative=$file.FullName.Substring($payload.Length+1).Replace('\','/')
+    if ($file.Extension -match '^(?i)\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts)$' -or $relative -match '^(?i)(samples|tests|dependencies|HDR-tests|evidence)/') { throw "Test media is not distributable: $relative" }
+}
 $archiveName=if($CleanPortable){"DollView-$version-win-x64.zip"}else{"LumaView-$version-win-x64.zip"}
 $portable=Join-Path $dist $archiveName
 Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $portable -Force

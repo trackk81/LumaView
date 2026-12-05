@@ -8,6 +8,8 @@ namespace LumaView {
 static class Ui {
     public static string Language="ko",Theme="dark";
     public static bool WheelSidebarEnabled=true;
+    public static int VideoVolume=50;
+    public static bool VideoMuted;
     public static readonly string SettingsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LumaView","settings.ini");
     static readonly Dictionary<string,string> english=new Dictionary<string,string>();
     static readonly Dictionary<string,string> korean=new Dictionary<string,string>();
@@ -16,11 +18,13 @@ static class Ui {
     public static Color[] CustomColors=DefaultColors();
     public static Color[] DefaultColors(){return new[]{Color.FromArgb(68,68,68),Color.FromArgb(68,68,68),Color.FromArgb(235,235,235),Color.FromArgb(90,90,90),Color.FromArgb(97,97,97)};}
     static readonly string[] ColorKeys={"background","surface","text","highlight","border"};
-    public static void Load(){Language="ko";Theme="dark";WheelSidebarEnabled=true;CustomColors=DefaultColors();Shortcuts.ResetDefaults();try{
+    public static void Load(){Language="ko";Theme="dark";WheelSidebarEnabled=true;VideoVolume=50;VideoMuted=false;CustomColors=DefaultColors();Shortcuts.ResetDefaults();try{
         if(!File.Exists(SettingsPath))return;
         foreach(string line in File.ReadAllLines(SettingsPath)){
             if(line=="language=en")Language="en";
             if(line=="wheelSidebar=off")WheelSidebarEnabled=false;
+            if(line=="videoMuted=on")VideoMuted=true;
+            if(line.StartsWith("videoVolume=",StringComparison.Ordinal)){int volume;if(Int32.TryParse(line.Substring(12),out volume))VideoVolume=Math.Max(0,Math.Min(100,volume));}
             if(line=="theme=light")Theme="light";
             if(line=="theme=custom"||line=="theme=medium")Theme="custom";
             for(int i=0;i<ColorKeys.Length;i++){
@@ -48,6 +52,7 @@ static class Ui {
         var keySnapshot=shortcuts==null?Shortcuts.Snapshot():new Dictionary<string,Keys>(shortcuts,StringComparer.Ordinal);
         string data="language="+language+"\r\ntheme="+theme+"\r\n";
         data+="wheelSidebar="+(WheelSidebarEnabled?"on":"off")+"\r\n";
+        data+="videoVolume="+VideoVolume+"\r\nvideoMuted="+(VideoMuted?"on":"off")+"\r\n";
         for(int i=0;i<ColorKeys.Length;i++)data+="color."+ColorKeys[i]+"="+Hex(snapshot[i])+"\r\n";
         foreach(var action in Shortcuts.Actions){
             Keys value;

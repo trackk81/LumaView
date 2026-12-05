@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $version=(Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $zipPath=Join-Path $root "dist\LumaView-$version-win-x64.zip"
@@ -8,8 +8,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive=[IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
     $names=@($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-    foreach ($name in $names) { if ($name.StartsWith('/') -or $name.Contains(':') -or $name -match '(^|/)\.\.(/|$)' -or $name -match '(?i)(setup.*\.exe$|Check\.exe$|before-.*\.exe$|^evidence/)') { throw "Unexpected archive entry: $name" } }
-    foreach ($required in @('DollView.exe','DollView.Updater.exe','DollView.Thumbnail.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','assets/LumaView.ico','assets/DollView-3D.ico','assets/DollView-PDF.ico','codecs/magick.exe','model-converter/DollView.Convert.exe','model-viewer/index.html','model-viewer/viewer.js','model-viewer/vendor/build/three.module.js','README.md','VERSION','model-viewer/effects.js','model-viewer/animated-edges.js','model-viewer/materials.js','model-viewer/animation.js','model-viewer/environment.js','model-viewer/environments/studio_small_09.hdr','model-viewer/environments/studio_small_03.hdr','model-viewer/environments/venice_sunset.hdr','model-viewer/environments/forest_slope.hdr','video-runtime/mpv.exe','video-runtime/d3dcompiler_43.dll','video-runtime/SOURCE.json','licenses/mpv-LICENSE.GPL.txt')) { if ($names -notcontains $required) { throw "Missing archive entry: $required" } }
+    foreach ($name in $names) { if ($name.StartsWith('/') -or $name.Contains(':') -or $name -match '(^|/)\.\.(/|$)' -or $name -match '(?i)(setup.*\.exe$|Checks?\.exe$|before-.*\.exe$|^(samples|tests|dependencies|HDR-tests|evidence)/|\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts)$)') { throw "Unexpected archive entry: $name" } }
+    foreach ($required in @('DollView.exe','DollView.Updater.exe','DollView.Thumbnail.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','assets/LumaView.ico','assets/DollView-3D.ico','assets/DollView-PDF.ico','codecs/magick.exe','model-converter/DollView.Convert.exe','model-viewer/index.html','model-viewer/viewer.js','model-viewer/vendor/build/three.module.js','README.md','VERSION','model-viewer/effects.js','model-viewer/animated-edges.js','model-viewer/materials.js','model-viewer/animation.js','model-viewer/environment.js','model-viewer/environments/studio_small_09.hdr','model-viewer/environments/studio_small_03.hdr','model-viewer/environments/venice_sunset.hdr','model-viewer/environments/forest_slope.hdr','video-runtime/mpv.exe','video-runtime/d3dcompiler_43.dll','video-runtime/mpv/fonts.conf','video-runtime/SOURCE.json','licenses/mpv-LICENSE.GPL.txt')) { if ($names -notcontains $required) { throw "Missing archive entry: $required" } }
     if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw 'Duplicate archive entries' }
 } finally { $archive.Dispose() }
 $extractRoot=Join-Path $root ('dist\portable-check-'+[Guid]::NewGuid().ToString('N'))

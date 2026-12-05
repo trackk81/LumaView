@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -31,11 +31,11 @@ static class ComponentSetup {
     internal static bool HasFiles(params string[] names){return names.All(n=>File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,n)));}
     internal static string[][] BundledComponents(){return new[]{
         new[]{Say("3D 포맷 변환기","3D format converter"),"model-converter/DollView.Convert.exe"},
-        new[]{Say("영상 재생 · mpv/FFmpeg","Video · mpv/FFmpeg"),"video-runtime/mpv.exe","video-runtime/d3dcompiler_43.dll","video-runtime/mpv/fonts.conf"},
         new[]{Say("확장 이미지 코덱","Extended image codecs"),"codecs/magick.exe"},
         new[]{Say("3D 뷰어 · HDR 맵 4종","3D viewer · 4 HDR maps"),"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","model-viewer/index.html","model-viewer/viewer.js","model-viewer/effects.js","model-viewer/animated-edges.js","model-viewer/animation.js","model-viewer/environment.js","model-viewer/environments/studio_small_09.hdr","model-viewer/environments/studio_small_03.hdr","model-viewer/environments/venice_sunset.hdr","model-viewer/environments/forest_slope.hdr"}
     };}
     internal static async Task PrepareAsync(string[] extensions,Action<string> report,CancellationToken token){
+        await VideoRuntime.PrepareAsync(report,token);
         var missing=BundledComponents().Where(c=>!HasFiles(c.Skip(1).ToArray())).Select(c=>c[0]).ToArray();
         if(missing.Length>0)throw new FileNotFoundException(Say("배포 파일이 누락되었습니다: ","Bundled files are missing: ")+String.Join(", ",missing)+Say("\n받은 ZIP을 전부 압축 해제한 폴더에서 실행하세요.","\nRun the app from a fully extracted release ZIP."));
         await PrepareCoreAsync(extensions,WebViewVersion,()=>InstallWebViewAsync(report,token),selected=>{
@@ -120,7 +120,7 @@ sealed class ComponentSettings:UserControl {
     readonly ModernCard rows=new ModernCard();
     readonly CheckBox connect=new CheckBox{Text=ComponentSetup.Say("파일 연결도 함께 설정","Set up file associations too"),Checked=true,AutoSize=true,Margin=new Padding(0,8,0,10),Name="setupFileAssociations"};
     readonly WrapLabel selected=ModernUi.Text("",true);
-    readonly ModernButton prepare=new ModernButton{Text=ComponentSetup.Say("다운로드 및 연결","Download and connect"),Primary=true,Name="prepareComponents"};
+    readonly ModernButton prepare=new ModernButton{Text=ComponentSetup.Say("한 번에 준비하기","Quick setup"),Primary=true,Name="prepareComponents"};
     readonly ModernButton refresh=new ModernButton{Text=ComponentSetup.Say("다시 확인","Check again")};
     readonly WrapLabel status=ModernUi.Text("",true);
     readonly CancellationTokenSource cancel=new CancellationTokenSource();
@@ -131,9 +131,9 @@ sealed class ComponentSettings:UserControl {
         content.Controls.Add(ModernUi.Text(ComponentSetup.Say("새 PC에서도 바로 작업할 수 있도록 준비합니다.","Get everything ready on this PC."),true));
         var setup=new ModernCard();setup.Controls.Add(ModernUi.Text(ComponentSetup.Say("한 번에 준비하기","Quick setup"),false,12,true));setup.Controls.Add(connect);setup.Controls.Add(selected);setup.Controls.Add(ModernUi.Actions(prepare,refresh));
         status.Name="componentStatus";status.Margin=new Padding(0,14,0,0);setup.Controls.Add(status);content.Controls.Add(setup);content.Controls.Add(rows);Controls.Add(ModernUi.Scroll(content));
-        status.Text=ComponentSetup.Say("WebView2가 없으면 자동 설치합니다. 파일 연결은 이어서 열리는 Windows 설정에서 완료하세요.","Missing WebView2 is installed automatically. Finish file associations in the Windows Settings page that opens next.");
+        status.Text=ComponentSetup.Say("HDR 영상 재생 파일과 WebView2가 없으면 자동으로 준비합니다. HDR 모니터는 Windows 디스플레이 설정에서 HDR을 켜세요. 일반 화면에서는 HDR 영상을 톤 매핑합니다.","Missing HDR video files and WebView2 are installed automatically. Enable HDR in Windows display settings for an HDR monitor. HDR videos are tone-mapped on SDR displays.");
         prepare.Click+=async delegate{await Prepare();};refresh.Click+=delegate{RefreshStatus();};
-        connect.CheckedChanged+=delegate{prepare.Text=connect.Checked?ComponentSetup.Say("다운로드 및 연결","Download and connect"):ComponentSetup.Say("다운로드 및 설치","Download and install");RefreshSelection();};
+        connect.CheckedChanged+=delegate{RefreshSelection();};
         VisibleChanged+=delegate{if(Visible&&!busy)RefreshStatus();};RefreshStatus();Ui.Apply(this);
     }
     void AddRow(string name,string value){
@@ -146,6 +146,7 @@ sealed class ComponentSettings:UserControl {
         string net;try{int release=ComponentSetup.NetRelease();net=release>=533320?"4.8.1+":release>=528040?"4.8":ComponentSetup.Say("4.8 이상 설치 필요","4.8 or later required");}catch{net=ComponentSetup.Say("확인하지 못함","Could not verify");}
         AddRow(".NET Framework",net);
         string web=ComponentSetup.WebViewVersion();AddRow("Microsoft WebView2",String.IsNullOrEmpty(web)?ComponentSetup.Say("3D 보기 · 설치 필요 · 자동 다운로드","3D viewer · Missing · automatic download"):ComponentSetup.Say("3D 보기 · 준비됨 · ","3D viewer · Ready · ")+web);
+        AddRow(ComponentSetup.Say("HDR10 · HLG 영상 재생","HDR10 · HLG video playback"),VideoRuntime.Executable!=null?ComponentSetup.Say("준비됨 · HDR 자동 출력 / SDR 톤 매핑","Ready · automatic HDR output / SDR tone mapping"):ComponentSetup.Say("파일 누락 · 한 번에 준비하기로 자동 다운로드","Missing files · download with Quick setup"));
         foreach(var component in ComponentSetup.BundledComponents())AddRow(component[0],ComponentSetup.HasFiles(component.Skip(1).ToArray())?ComponentSetup.Say("배포본에 포함됨 · 설치 불필요","Included with DollView · no installation needed"):ComponentSetup.Say("파일 누락 · ZIP 전체를 압축 해제하세요.","Files missing · extract the entire release ZIP."));
         rows.ResumeLayout(true);RefreshSelection();Ui.Apply(rows);
     }
@@ -159,7 +160,7 @@ sealed class ComponentSettings:UserControl {
         try{
             status.Text=ComponentSetup.Say("구성 요소 확인 중…","Checking components…");
             await ComponentSetup.PrepareAsync(chosen,text=>{if(!IsDisposed)status.Text=text;},cancel.Token);
-            if(!IsDisposed)status.Text=chosen.Length>0?ComponentSetup.Say("구성 요소가 준비되었습니다. 파일 연결 후보로 등록했으며, 열린 Windows 설정에서 DollView를 선택하면 완료됩니다.","Components are ready and file types are registered. Choose DollView in the Windows Settings page to finish."):ComponentSetup.Say("구성 요소가 준비되었습니다. 3D 모델을 다시 열면 사용할 수 있습니다.","Components are ready. Reopen your 3D model to use them.");
+            if(!IsDisposed)status.Text=chosen.Length>0?ComponentSetup.Say("구성 요소가 준비되었습니다. 파일 연결 후보로 등록했으며, 열린 Windows 설정에서 DollView를 선택하면 완료됩니다.","Components are ready and file types are registered. Choose DollView in the Windows Settings page to finish."):ComponentSetup.Say("구성 요소가 준비되었습니다. 영상이나 3D 모델을 다시 열면 사용할 수 있습니다.","Components are ready. Reopen your video or 3D model to use them.");
         }catch(OperationCanceledException){if(!IsDisposed)status.Text=ComponentSetup.Say("다운로드가 중단되었거나 시간이 초과되었습니다. 다시 시도하세요.","The download was cancelled or timed out. Try again.");}
         catch(Exception ex){if(!IsDisposed)status.Text=ex.Message;}
         finally{busy=false;if(!IsDisposed){prepare.Enabled=refresh.Enabled=connect.Enabled=true;RefreshStatus();}}

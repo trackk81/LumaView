@@ -59,7 +59,13 @@ class UpdateChecks {
    string result=File.Exists(Path.Combine(job.WorkRoot,"result.json"))?File.ReadAllText(Path.Combine(job.WorkRoot,"result.json")):File.ReadAllText(Path.Combine(job.WorkRoot,"worker-error.txt"));
    Check(result.Contains(fail?"rolled_back":"success"),"worker "+(fail?"rolls back failed launch":"applies update and receives restart acknowledgement")+": "+result);
    Check(FileVersionInfo.GetVersionInfo(Path.Combine(job.TargetRoot,"DollView.exe")).FileVersion==(fail?"1.0.0.0":"1.0.1.0"),"worker leaves expected executable version");
-   Check(File.Exists(Path.Combine(job.TargetRoot,fail?"old-restarted.txt":"new-started.txt")),"worker restarts "+(fail?"previous":"new")+" executable");
+   // Process.Start returns before the relaunched fixture reaches Main. In the
+   // rollback case the worker can exit as soon as its warning is dismissed,
+   // so worker exit alone does not imply the restart marker has been written.
+   string restartMarker=Path.Combine(job.TargetRoot,fail?"old-restarted.txt":"new-started.txt");
+   var restartWait=Stopwatch.StartNew();
+   while(!File.Exists(restartMarker)&&restartWait.Elapsed<TimeSpan.FromSeconds(5))Thread.Sleep(25);
+   Check(File.Exists(restartMarker),"worker restarts "+(fail?"previous":"new")+" executable");
    Check(File.ReadAllText(Path.Combine(job.TargetRoot,"user data","keep.txt"))=="untouched","worker preserves user data");
   }
  }

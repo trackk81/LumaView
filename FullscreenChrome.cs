@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -41,7 +41,7 @@ sealed class FullscreenChrome : IDisposable {
     readonly Overlay top=new Overlay(),bottom=new Overlay();
     readonly ToolStrip toolbar;
     readonly Control footer;
-    readonly int dockedFooterHeight;
+    int dockedFooterHeight;
     readonly Timer timer=new Timer{Interval=30};
     readonly ToolStripButton pin=new ToolStripButton(Ui.T("고정")){CheckOnClick=true,Alignment=ToolStripItemAlignment.Right,DisplayStyle=ToolStripItemDisplayStyle.Image,Overflow=ToolStripItemOverflow.Never,AutoSize=false,Width=48,Height=40,ImageScaling=ToolStripItemImageScaling.None,ToolTipText=Ui.T("메뉴와 재생바를 항상 표시합니다")};
     readonly Button close=new Button{Size=new Size(46,32),FlatStyle=FlatStyle.Flat,TabStop=false,Anchor=AnchorStyles.Top|AnchorStyles.Right,AccessibleName="DollView 종료 / Exit"};
@@ -80,6 +80,8 @@ sealed class FullscreenChrome : IDisposable {
     void StyleClose(){close.FlatAppearance.BorderSize=0;close.FlatAppearance.MouseOverBackColor=Color.FromArgb(232,17,35);close.FlatAppearance.MouseDownBackColor=Color.FromArgb(180,12,26);close.BackColor=top.BackColor;close.BringToFront();}
     public void AddTop(Control control){top.Controls.Add(control);control.Dock=DockStyle.Top;toolbar.BringToFront();Ui.Apply(top);StyleClose();}
     public void Enable(){
+        // Capture the actual, DPI-scaled footer before moving it to the overlay.
+        if(footer!=null&&footer.Parent==owner)dockedFooterHeight=footer.Height;
         if(toolbar.Parent!=top){top.Controls.Add(toolbar);toolbar.BringToFront();}
         if(footer!=null&&footer.Parent!=bottom){bottom.Controls.Add(footer);footer.Dock=DockStyle.Fill;}
         pin.Available=true;enabled=true;toolbar.Visible=true;Reveal();timer.Start();Tick();
@@ -104,7 +106,8 @@ sealed class FullscreenChrome : IDisposable {
         int height=top.Padding.Top;foreach(Control c in top.Controls)if(c.Dock==DockStyle.Top)height+=c.Height;
         height=Math.Max(toolbar.Height,height);
         var topBounds=new Rectangle(area.X,area.Y,area.Width,height);if(top.Bounds!=topBounds)top.Bounds=topBounds;
-        var bottomBounds=new Rectangle(area.X,area.Bottom-FooterHeight,area.Width,FooterHeight);if(bottom.Bounds!=bottomBounds)bottom.Bounds=bottomBounds;
+        int footerHeight=Math.Max(FooterHeight,dockedFooterHeight);
+        var bottomBounds=new Rectangle(area.X,area.Bottom-footerHeight,area.Width,footerHeight);if(bottom.Bounds!=bottomBounds)bottom.Bounds=bottomBounds;
         Point mouse=Cursor.Position;DateTime now=DateTime.UtcNow;
         bool inOwner=area.Contains(mouse);
         // Reveal over the actual controls, rather than a hard-to-find 22px strip.

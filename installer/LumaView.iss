@@ -47,6 +47,10 @@ SetupLogging=yes
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+korean.WelcomeLabel2=DollView를 설치합니다.%n%nHDR10·HLG 영상 재생에 필요한 파일도 함께 설치됩니다. 별도 코덱 설치는 필요하지 않습니다.%n%nHDR 모니터의 HDR 출력은 Windows 디스플레이 설정에서 켜주세요.
+english.WelcomeLabel2=This will install DollView.%n%nThe files required for HDR10 and HLG video playback are installed automatically. No separate codec installation is needed.%n%nFor HDR output on an HDR monitor, enable HDR in Windows display settings.
+
 [CustomMessages]
 korean.Associations=기본 앱으로 연결할 확장자 (설치 후 Windows에서 최종 확인)
 english.Associations=Extensions to set as defaults (confirm in Windows after setup)
@@ -82,6 +86,8 @@ korean.NeedWebView=3D 보기를 위한 Microsoft Edge WebView2 설치에 실패�
 english.NeedWebView=Could not install Microsoft Edge WebView2 for 3D viewing. Check your internet connection and try again.
 korean.RegisterError=파일 형식 등록에 실패했습니다. DollView 설정의 파일 연결에서 다시 시도해 주세요.
 english.RegisterError=Could not register file types. Try again from file associations in DollView settings.
+korean.HdrRuntimeError=HDR 영상 재생 파일을 설치하지 못했습니다. 설치 프로그램을 다시 실행해 주세요.
+english.HdrRuntimeError=Could not install the HDR video runtime. Please run setup again.
 
 [Tasks]
 Name: "explorerthumbnails"; Description: "{cm:Thumbnails}"
@@ -213,6 +219,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var ExitCode: Integer; Selected, ThumbnailCommand: String;
 begin
   if CurStep = ssPostInstall then begin
+    if not FileExists(ExpandConstant('{app}\video-runtime\mpv.exe')) or
+       not FileExists(ExpandConstant('{app}\video-runtime\d3dcompiler_43.dll')) or
+       not FileExists(ExpandConstant('{app}\video-runtime\mpv\fonts.conf')) then
+      RaiseException(CustomMessage('HdrRuntimeError'));
     if WizardIsTaskSelected('explorerthumbnails') then ThumbnailCommand := '--enable-all-thumbnails'
     else ThumbnailCommand := '--disable-all-thumbnails';
     if not Exec(ExpandConstant('{app}\DollView.exe'), ThumbnailCommand, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then

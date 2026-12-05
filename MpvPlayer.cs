@@ -30,11 +30,11 @@ sealed class MpvPlayer : IDisposable {
     public string LastError="";
     public MpvPlayer(Control control){owner=control;}
     public async Task Start(IntPtr window){
-        string executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"video-runtime","mpv.exe");
-        if(!File.Exists(executable))throw new FileNotFoundException("video-runtime 폴더에 영상 재생 엔진이 없습니다.",executable);
+        string executable=VideoRuntime.Executable;
+        if(executable==null)throw new FileNotFoundException(ComponentSetup.Say("영상 재생 파일이 없습니다. 설정 → 구성 요소 → 한 번에 준비하기를 눌러주세요.","Video runtime is missing. Open Settings → Components → Quick setup."));
         string name="LumaView-"+Guid.NewGuid().ToString("N");
         var start=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(executable),
-            Arguments="--no-config --load-scripts=no --terminal=no --idle=yes --force-window=yes --keep-open=yes --pause=yes --osc=no --osd-level=0 --input-default-bindings=no --input-vo-keyboard=no --input-cursor-passthrough=yes --audio-display=no --hwdec=auto --vo=gpu-next --gpu-api=d3d11 --hr-seek=yes --hr-seek-framedrop=no --volume=50 --wid="+unchecked((uint)window.ToInt64())+" --input-ipc-server="+name};
+            Arguments="--no-config --load-scripts=no --terminal=no --idle=yes --force-window=yes --keep-open=yes --pause=yes --osc=no --osd-level=0 --input-default-bindings=no --input-vo-keyboard=no --input-cursor-passthrough=yes --input-builtin-drag-and-drop=no --audio-display=no --hwdec=auto --vo=gpu-next --gpu-api=d3d11 --target-colorspace-hint=auto --target-colorspace-hint-mode=target --d3d11-output-format=auto --d3d11-output-csp=auto --tone-mapping=bt.2390 --hdr-compute-peak=auto --hr-seek=yes --hr-seek-framedrop=no --volume="+Ui.VideoVolume+" --mute="+(Ui.VideoMuted?"yes":"no")+" --wid="+unchecked((uint)window.ToInt64())+" --input-ipc-server="+name};
         process=new Process{StartInfo=start,EnableRaisingEvents=true};
         process.Exited+=delegate{if(!disposed)Fault("영상 재생 엔진이 종료되었습니다. 영상을 다시 열어주세요.");};
         if(!process.Start())throw new IOException("영상 재생 엔진을 시작하지 못했습니다.");
@@ -43,7 +43,7 @@ sealed class MpvPlayer : IDisposable {
         if(disposed)throw new ObjectDisposedException("MpvPlayer");
         writer=new StreamWriter(pipe,new UTF8Encoding(false),4096,true){AutoFlush=true};
         ReadLoop();
-        string[] properties={"time-pos","duration","pause","eof-reached","seeking","video-codec","estimated-vf-fps","video-params","hwdec-current","paused-for-cache"};
+        string[] properties={"time-pos","duration","pause","eof-reached","seeking","video-codec","estimated-vf-fps","video-params","hwdec-current","paused-for-cache","dropped-files","volume","mute","video-target-params"};
         for(int i=0;i<properties.Length;i++)await Command("observe_property",i+1,properties[i]);
         await Command("request_log_messages","warn");
     }
