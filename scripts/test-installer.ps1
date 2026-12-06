@@ -40,7 +40,7 @@ try {
     if($testThumbs){foreach($key in $classes){
         if((Get-Item -LiteralPath "$key\InProcServer32").GetValue('') -ine (Join-Path $installRoot 'DollView.Thumbnail.dll')){throw "Combined thumbnail task did not register $key"}
     }}
-    foreach ($file in @('DollView.exe','DollView.Thumbnail.dll','unins000.exe','codecs\magick.exe','model-viewer\viewer.js','Microsoft.Web.WebView2.Core.dll','video-runtime\mpv.exe','video-runtime\d3dcompiler_43.dll','video-runtime\mpv\fonts.conf','video-runtime\SOURCE.json')) { if (!(Test-Path -LiteralPath (Join-Path $installRoot $file))) { throw "Missing payload: $file" } }
+    foreach ($file in @('DollView.exe','DollView.Thumbnail.dll','DollView.GpuFlow.dll','unins000.exe','codecs\magick.exe','model-viewer\viewer.js','Microsoft.Web.WebView2.Core.dll','video-runtime\mpv.exe','video-runtime\d3dcompiler_43.dll','video-runtime\mpv\fonts.conf','video-runtime\SOURCE.json')) { if (!(Test-Path -LiteralPath (Join-Path $installRoot $file))) { throw "Missing payload: $file" } }
     $runtimeSource=Get-Content -LiteralPath (Join-Path $installRoot 'video-runtime\SOURCE.json') -Raw | ConvertFrom-Json
     if ((Get-FileHash -LiteralPath (Join-Path $installRoot 'video-runtime\mpv.exe') -Algorithm SHA256).Hash -ine $runtimeSource.binary_sha256) { throw 'Installed HDR runtime checksum mismatch' }
     $testMedia=Get-ChildItem -LiteralPath $installRoot -File -Recurse | Where-Object { $_.Extension -match '^(?i)\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts)$' }

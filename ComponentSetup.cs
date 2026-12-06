@@ -34,8 +34,9 @@ static class ComponentSetup {
         new[]{Say("확장 이미지 코덱","Extended image codecs"),"codecs/magick.exe"},
         new[]{Say("3D 뷰어 · HDR 맵 4종","3D viewer · 4 HDR maps"),"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","model-viewer/index.html","model-viewer/viewer.js","model-viewer/effects.js","model-viewer/animated-edges.js","model-viewer/animation.js","model-viewer/environment.js","model-viewer/environments/studio_small_09.hdr","model-viewer/environments/studio_small_03.hdr","model-viewer/environments/venice_sunset.hdr","model-viewer/environments/forest_slope.hdr"}
     };}
-    internal static async Task PrepareAsync(string[] extensions,Action<string> report,CancellationToken token){
+    internal static async Task PrepareAsync(string[] extensions,Action<string> report,CancellationToken token,bool includeInterpolation=false){
         await VideoRuntime.PrepareAsync(report,token);
+        if(includeInterpolation)await InterpolationRuntime.PrepareAsync(report,token);
         var missing=BundledComponents().Where(c=>!HasFiles(c.Skip(1).ToArray())).Select(c=>c[0]).ToArray();
         if(missing.Length>0)throw new FileNotFoundException(Say("배포 파일이 누락되었습니다: ","Bundled files are missing: ")+String.Join(", ",missing)+Say("\n받은 ZIP을 전부 압축 해제한 폴더에서 실행하세요.","\nRun the app from a fully extracted release ZIP."));
         await PrepareCoreAsync(extensions,WebViewVersion,()=>InstallWebViewAsync(report,token),selected=>{
@@ -118,35 +119,42 @@ static class ComponentSetup {
 sealed class ComponentSettings:UserControl {
     readonly Func<string[]> selection;
     readonly ModernCard rows=new ModernCard();
-    readonly CheckBox connect=new CheckBox{Text=ComponentSetup.Say("파일 연결도 함께 설정","Set up file associations too"),Checked=true,AutoSize=true,Margin=new Padding(0,8,0,10),Name="setupFileAssociations"};
+    readonly CheckBox connect=new CheckBox{Text=ComponentSetup.Say("파일 연결도 함께 설정","Set up file associations too"),Checked=true,AutoSize=true,Margin=new Padding(0,8,0,6),Name="setupFileAssociations"};
+    readonly CheckBox includeInterpolation=new CheckBox{Text=ComponentSetup.Say("프레임 보간 엔진도 함께 설치 (NVIDIA · AMD · Intel, 약 36 MB)","Install frame interpolation engine too (NVIDIA · AMD · Intel, ~36 MB)"),Checked=true,AutoSize=true,Margin=new Padding(0,0,0,10),Name="setupInterpolation"};
     readonly WrapLabel selected=ModernUi.Text("",true);
     readonly ModernButton prepare=new ModernButton{Text=ComponentSetup.Say("한 번에 준비하기","Quick setup"),Primary=true,Name="prepareComponents"};
     readonly ModernButton refresh=new ModernButton{Text=ComponentSetup.Say("다시 확인","Check again")};
     readonly WrapLabel status=ModernUi.Text("",true);
     readonly CancellationTokenSource cancel=new CancellationTokenSource();
     bool busy;
+    internal event Action InterpolationChanged;
     internal ComponentSettings(Func<string[]> selectedExtensions){
         selection=selectedExtensions;Dock=DockStyle.Fill;
         var content=new SettingsStack();content.Controls.Add(ModernUi.Text(ComponentSetup.Say("구성 요소","Components"),false,21,true));
         content.Controls.Add(ModernUi.Text(ComponentSetup.Say("새 PC에서도 바로 작업할 수 있도록 준비합니다.","Get everything ready on this PC."),true));
-        var setup=new ModernCard();setup.Controls.Add(ModernUi.Text(ComponentSetup.Say("한 번에 준비하기","Quick setup"),false,12,true));setup.Controls.Add(connect);setup.Controls.Add(selected);setup.Controls.Add(ModernUi.Actions(prepare,refresh));
-        status.Name="componentStatus";status.Margin=new Padding(0,14,0,0);setup.Controls.Add(status);content.Controls.Add(setup);content.Controls.Add(rows);Controls.Add(ModernUi.Scroll(content));
-        status.Text=ComponentSetup.Say("HDR 영상 재생 파일과 WebView2가 없으면 자동으로 준비합니다. HDR 모니터는 Windows 디스플레이 설정에서 HDR을 켜세요. 일반 화면에서는 HDR 영상을 톤 매핑합니다.","Missing HDR video files and WebView2 are installed automatically. Enable HDR in Windows display settings for an HDR monitor. HDR videos are tone-mapped on SDR displays.");
+        var setup=new ModernCard();setup.Controls.Add(ModernUi.Text(ComponentSetup.Say("한 번에 준비하기","Quick setup"),false,12,true));setup.Controls.Add(connect);setup.Controls.Add(includeInterpolation);setup.Controls.Add(selected);setup.Controls.Add(ModernUi.Actions(prepare,refresh));
+        status.Name="componentStatus";status.Margin=new Padding(0,14,0,0);setup.Controls.Add(status);content.Controls.Add(setup);
+        content.Controls.Add(rows);Controls.Add(ModernUi.Scroll(content));
+        status.Text=ComponentSetup.Say("HDR 영상 재생 파일, 프레임 보간 엔진, WebView2가 없으면 한 번에 자동으로 설치합니다. HDR 모니터는 Windows 디스플레이 설정에서 HDR을 켜세요.","Missing HDR video files, frame interpolation runtime, and WebView2 are installed automatically in one click. Enable HDR in Windows display settings for an HDR monitor.");
         prepare.Click+=async delegate{await Prepare();};refresh.Click+=delegate{RefreshStatus();};
         connect.CheckedChanged+=delegate{RefreshSelection();};
-        VisibleChanged+=delegate{if(Visible&&!busy)RefreshStatus();};RefreshStatus();Ui.Apply(this);
+        includeInterpolation.CheckedChanged+=delegate{RefreshSelection();};
+        VisibleChanged+=delegate{if(Visible&&!busy)RefreshStatus();};
+        RefreshStatus();Ui.Apply(this);
     }
     void AddRow(string name,string value){
         var row=new SettingsStack{Margin=new Padding(0,0,0,14)};
         row.Controls.Add(ModernUi.Text(name,false,10,true));row.Controls.Add(ModernUi.Text(value,true));rows.Controls.Add(row);
     }
     internal void RefreshStatus(){
+        bool interpReady=InterpolationRuntime.IsReady;
         rows.SuspendLayout();foreach(Control child in rows.Controls.Cast<Control>().ToArray())child.Dispose();rows.Controls.Clear();
         rows.Controls.Add(ModernUi.Text(ComponentSetup.Say("이 PC의 준비 상태","Component status"),false,12,true));
         string net;try{int release=ComponentSetup.NetRelease();net=release>=533320?"4.8.1+":release>=528040?"4.8":ComponentSetup.Say("4.8 이상 설치 필요","4.8 or later required");}catch{net=ComponentSetup.Say("확인하지 못함","Could not verify");}
         AddRow(".NET Framework",net);
         string web=ComponentSetup.WebViewVersion();AddRow("Microsoft WebView2",String.IsNullOrEmpty(web)?ComponentSetup.Say("3D 보기 · 설치 필요 · 자동 다운로드","3D viewer · Missing · automatic download"):ComponentSetup.Say("3D 보기 · 준비됨 · ","3D viewer · Ready · ")+web);
         AddRow(ComponentSetup.Say("HDR10 · HLG 영상 재생","HDR10 · HLG video playback"),VideoRuntime.Executable!=null?ComponentSetup.Say("준비됨 · HDR 자동 출력 / SDR 톤 매핑","Ready · automatic HDR output / SDR tone mapping"):ComponentSetup.Say("파일 누락 · 한 번에 준비하기로 자동 다운로드","Missing files · download with Quick setup"));
+        AddRow(ComponentSetup.Say("프레임 보간 (NVIDIA · AMD · Intel)","Frame interpolation (NVIDIA · AMD · Intel)"),interpReady?ComponentSetup.Say("준비됨 · Direct3D 11 GPU 광학 흐름 (4K · 120fps · HDR10)","Ready · Direct3D 11 GPU optical flow (4K · 120fps · HDR10)"):ComponentSetup.Say("미설치 · 한 번에 준비하기로 자동 다운로드 (약 36 MB)","Not installed · download with Quick setup (~36 MB)"));
         foreach(var component in ComponentSetup.BundledComponents())AddRow(component[0],ComponentSetup.HasFiles(component.Skip(1).ToArray())?ComponentSetup.Say("배포본에 포함됨 · 설치 불필요","Included with DollView · no installation needed"):ComponentSetup.Say("파일 누락 · ZIP 전체를 압축 해제하세요.","Files missing · extract the entire release ZIP."));
         rows.ResumeLayout(true);RefreshSelection();Ui.Apply(rows);
     }
@@ -155,15 +163,18 @@ sealed class ComponentSettings:UserControl {
         selected.Text=!connect.Checked?ComponentSetup.Say("구성 요소만 준비합니다.","Only components will be prepared."):choices.Length==0?ComponentSetup.Say("지원 형식 전체를 등록합니다. 일부만 연결하려면 ‘파일 연결’에서 선택하세요.","All supported formats will be registered. To limit this, select formats in File associations."):ComponentSetup.Say("선택한 형식: ","Selected formats: ")+String.Join(", ",choices);
     }
     async Task Prepare(){
-        if(busy)return;busy=true;prepare.Enabled=refresh.Enabled=connect.Enabled=false;
+        if(busy)return;busy=true;prepare.Enabled=refresh.Enabled=connect.Enabled=includeInterpolation.Enabled=false;
         string[] chosen=connect.Checked?selection():new string[0];if(connect.Checked&&chosen.Length==0)chosen=FileAssociations.Extensions;
         try{
             status.Text=ComponentSetup.Say("구성 요소 확인 중…","Checking components…");
-            await ComponentSetup.PrepareAsync(chosen,text=>{if(!IsDisposed)status.Text=text;},cancel.Token);
-            if(!IsDisposed)status.Text=chosen.Length>0?ComponentSetup.Say("구성 요소가 준비되었습니다. 파일 연결 후보로 등록했으며, 열린 Windows 설정에서 DollView를 선택하면 완료됩니다.","Components are ready and file types are registered. Choose DollView in the Windows Settings page to finish."):ComponentSetup.Say("구성 요소가 준비되었습니다. 영상이나 3D 모델을 다시 열면 사용할 수 있습니다.","Components are ready. Reopen your video or 3D model to use them.");
+            await ComponentSetup.PrepareAsync(chosen,text=>{if(!IsDisposed)BeginInvoke((Action)delegate{if(!IsDisposed)status.Text=text;});},cancel.Token,includeInterpolation.Checked);
+            if(!IsDisposed){
+                status.Text=chosen.Length>0?ComponentSetup.Say("구성 요소가 준비되었습니다. 파일 연결 후보로 등록했으며, 열린 Windows 설정에서 DollView를 선택하면 완료됩니다.","Components are ready and file types are registered. Choose DollView in the Windows Settings page to finish."):ComponentSetup.Say("구성 요소가 준비되었습니다. 영상이나 3D 모델을 다시 열면 사용할 수 있습니다.","Components are ready. Reopen your video or 3D model to use them.");
+                if(includeInterpolation.Checked&&InterpolationChanged!=null)InterpolationChanged();
+            }
         }catch(OperationCanceledException){if(!IsDisposed)status.Text=ComponentSetup.Say("다운로드가 중단되었거나 시간이 초과되었습니다. 다시 시도하세요.","The download was cancelled or timed out. Try again.");}
         catch(Exception ex){if(!IsDisposed)status.Text=ex.Message;}
-        finally{busy=false;if(!IsDisposed){prepare.Enabled=refresh.Enabled=connect.Enabled=true;RefreshStatus();}}
+        finally{busy=false;if(!IsDisposed){prepare.Enabled=refresh.Enabled=connect.Enabled=includeInterpolation.Enabled=true;RefreshStatus();}}
     }
     protected override void Dispose(bool disposing){if(disposing&&!IsDisposed){cancel.Cancel();cancel.Dispose();}base.Dispose(disposing);}
 }

@@ -29,7 +29,7 @@ $windowsMetadata=Get-ChildItem -LiteralPath $sdkMetadata -Directory | Where-Obje
     Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$windowsMetadata) { throw 'Windows 10 or 11 SDK metadata is required to compile the PDF viewer.' }
 $references += $windowsMetadata
-$names = @('LumaView','GifPlayback','ExtendedDecoder','ExplorerThumbnail','ExrAov','PsdDecoder','Workspace','BrowserWorkspace','ShellIcons','Filmstrip','WheelSidebar','ImageDetails','VideoViewer','MpvPlayer','VideoRuntime','FullscreenChrome','FileCommands','SequenceViewer','PdfPages','Printing','Shortcuts','AppSettings','FileAssociations','ModelViewer','ModelConversion','AppUpdater','ComponentSetup','ModernUi','GpuCanvas','UpdateFiles')
+$names = @('LumaView','GifPlayback','ExtendedDecoder','ExplorerThumbnail','ExrAov','PsdDecoder','Workspace','BrowserWorkspace','ShellIcons','Filmstrip','WheelSidebar','ImageDetails','VideoViewer','MpvPlayer','VideoRuntime','InterpolationRuntime','FullscreenChrome','FileCommands','SequenceViewer','PdfPages','Printing','Shortcuts','AppSettings','FileAssociations','ModelViewer','ModelConversion','AppUpdater','ComponentSetup','ModernUi','GpuCanvas','UpdateFiles')
 $arguments = @('/nologo',"/target:$Target",'/platform:x64','/optimize+',"/out:$outputRoot\DollView.exe","/win32manifest:$PSScriptRoot\app.manifest","/win32icon:$PSScriptRoot\assets\LumaView.ico")
 $arguments += $references | ForEach-Object { "/reference:$_" }
 $arguments += $names | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
@@ -37,6 +37,7 @@ $arguments += $versionFile
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'shell-thumbnail\DollView.Thumbnail.dll') -Destination $outputRoot -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'gpu-flow\DollView.GpuFlow.dll') -Destination $outputRoot -Force
 Write-Output "Built DollView $version -> $outputRoot\DollView.exe"
 
 $workerArguments=@('/nologo','/target:winexe','/platform:x64','/optimize+',"/out:$outputRoot\DollView.Updater.exe","/win32manifest:$PSScriptRoot\app.manifest","/win32icon:$PSScriptRoot\assets\LumaView.ico",'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',(Join-Path $PSScriptRoot 'UpdateFiles.cs'),(Join-Path $PSScriptRoot 'UpdateWorker.cs'),$versionFile)

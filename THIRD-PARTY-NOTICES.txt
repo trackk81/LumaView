@@ -56,3 +56,14 @@ FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/tree/cd4e96eb3
 
 Codec source downloads, build guides, and checksums for DollView 0.2.30:
 https://github.com/trackk81/LumaView/releases/tag/v0.2.30
+
+DollView.GpuFlow.dll is an original Direct3D 11 HLSL compute shader plugin
+(source in gpu-flow/) compiled against the public VapourSynth4.h plugin API
+header (LGPL-2.1): https://github.com/vapoursynth/vapoursynth
+
+Optional on-demand frame interpolation runtime (downloaded by the user in Settings,
+not bundled in the release archive; every file is pinned by SHA-256):
+- Python 3.12.10 Windows embeddable package (PSF License): https://www.python.org/
+- VapourSynth R82 (LGPL-2.1): https://github.com/vapoursynth/vapoursynth
+- vapoursynth-mvtools 29 (GPL-2.0, CPU fallback):
+  https://github.com/dubhatervapoursynth/vapoursynth-mvtools

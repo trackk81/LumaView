@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Drawing;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace LumaView {
@@ -10,6 +12,7 @@ static class Ui {
     public static bool WheelSidebarEnabled=true;
     public static int VideoVolume=50;
     public static bool VideoMuted;
+    public static string InterpolationMode="off",InterpolationTarget="60";
     public static readonly string SettingsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LumaView","settings.ini");
     static readonly Dictionary<string,string> english=new Dictionary<string,string>();
     static readonly Dictionary<string,string> korean=new Dictionary<string,string>();
@@ -18,13 +21,15 @@ static class Ui {
     public static Color[] CustomColors=DefaultColors();
     public static Color[] DefaultColors(){return new[]{Color.FromArgb(68,68,68),Color.FromArgb(68,68,68),Color.FromArgb(235,235,235),Color.FromArgb(90,90,90),Color.FromArgb(97,97,97)};}
     static readonly string[] ColorKeys={"background","surface","text","highlight","border"};
-    public static void Load(){Language="ko";Theme="dark";WheelSidebarEnabled=true;VideoVolume=50;VideoMuted=false;CustomColors=DefaultColors();Shortcuts.ResetDefaults();try{
+    public static void Load(){Language="ko";Theme="dark";WheelSidebarEnabled=true;VideoVolume=50;VideoMuted=false;InterpolationMode="off";InterpolationTarget="60";CustomColors=DefaultColors();Shortcuts.ResetDefaults();try{
         if(!File.Exists(SettingsPath))return;
         foreach(string line in File.ReadAllLines(SettingsPath)){
             if(line=="language=en")Language="en";
             if(line=="wheelSidebar=off")WheelSidebarEnabled=false;
             if(line=="videoMuted=on")VideoMuted=true;
             if(line.StartsWith("videoVolume=",StringComparison.Ordinal)){int volume;if(Int32.TryParse(line.Substring(12),out volume))VideoVolume=Math.Max(0,Math.Min(100,volume));}
+            if(line.StartsWith("interpolationMode=",StringComparison.Ordinal)){InterpolationMode=InterpolationRuntime.NormalizeMode(line.Substring(18).Trim());}
+            if(line.StartsWith("interpolationTarget=",StringComparison.Ordinal)){string target=line.Substring(20).Trim();if(InterpolationRuntime.IsValidTarget(target))InterpolationTarget=target;}
             if(line=="theme=light")Theme="light";
             if(line=="theme=custom"||line=="theme=medium")Theme="custom";
             for(int i=0;i<ColorKeys.Length;i++){
@@ -53,6 +58,8 @@ static class Ui {
         string data="language="+language+"\r\ntheme="+theme+"\r\n";
         data+="wheelSidebar="+(WheelSidebarEnabled?"on":"off")+"\r\n";
         data+="videoVolume="+VideoVolume+"\r\nvideoMuted="+(VideoMuted?"on":"off")+"\r\n";
+        data+="interpolationMode="+InterpolationRuntime.NormalizeMode(InterpolationMode)+"\r\n";
+        data+="interpolationTarget="+(InterpolationRuntime.IsValidTarget(InterpolationTarget)?InterpolationTarget:"60")+"\r\n";
         for(int i=0;i<ColorKeys.Length;i++)data+="color."+ColorKeys[i]+"="+Hex(snapshot[i])+"\r\n";
         foreach(var action in Shortcuts.Actions){
             Keys value;
@@ -308,7 +315,9 @@ LumaView 시퀀스	LumaView Sequence
 100% 원본 크기	Actual size (100%)
 시계 방향 회전	Rotate clockwise
 반시계 방향 회전	Rotate counter-clockwise
-슬라이드쇼	Slideshow";
+슬라이드쇼	Slideshow
+프레임 보간	Frame interpolation
+보간	Interpolation";
 }
 sealed class CustomColorEditor:SettingsStack {
     public Color[] Colors=(Color[])Ui.CustomColors.Clone();
@@ -371,9 +380,40 @@ sealed class SettingsDialog:Form {
         var appearance=new ModernCard();appearance.Controls.Add(ModernUi.Text(Ui.T("언어"),false,10,true));appearance.Controls.Add(language);appearance.Controls.Add(ModernUi.Text(Ui.T("테마"),false,10,true));appearance.Controls.Add(theme);
         var custom=new ModernCard();custom.Controls.Add(ModernUi.Text(ComponentSetup.Say("사용자 색상","Custom palette"),false,12,true));custom.Controls.Add(colors);custom.Visible=theme.SelectedIndex==2;
         theme.SelectedIndexChanged+=delegate{custom.Visible=theme.SelectedIndex==2;};
-        var general=new SettingsStack();general.Controls.Add(ModernUi.Text(Ui.T("일반"),false,21,true));general.Controls.Add(ModernUi.Text(ComponentSetup.Say("편안한 작업 환경을 만들어 보세요.","Make your workspace feel right."),true));general.Controls.Add(appearance);general.Controls.Add(custom);
+
+        var interpMode=new ModernCombo{Name="settingsInterpolationMode"};
+        foreach(string m in InterpolationRuntime.Modes)interpMode.Items.Add(InterpolationRuntime.ModeLabel(m));
+        int modeIndex=Array.IndexOf(InterpolationRuntime.Modes,InterpolationRuntime.NormalizeMode(Ui.InterpolationMode));
+        interpMode.SelectedIndex=modeIndex>=0?modeIndex:0;
+
+        var interpTarget=new ModernCombo{Name="settingsInterpolationTarget"};
+        foreach(string t in InterpolationRuntime.Targets)interpTarget.Items.Add(InterpolationRuntime.TargetLabel(t));
+        int targetIndex=Array.IndexOf(InterpolationRuntime.Targets,Ui.InterpolationTarget);
+        interpTarget.SelectedIndex=targetIndex>=0?targetIndex:0;
+
+        var interpStatus=ModernUi.Text("",true);interpStatus.Name="interpolationStatusGeneral";interpStatus.Margin=new Padding(0,4,0,0);
+        Action refreshInterpNote=delegate{
+            interpStatus.Text=InterpolationRuntime.IsReady
+                ?ComponentSetup.Say("프레임 보간 엔진이 준비되어 있습니다. 재생 중 하단 톱니바퀴 또는 I 키로 전환할 수 있습니다.","Frame interpolation engine is ready. Switch anytime via the bottom gear icon or I key.")
+                :ComponentSetup.Say("구성 요소 → 한 번에 준비하기에서 프레임 보간 엔진을 설치할 수 있습니다 (약 36 MB).","Install the frame interpolation engine from Components → Quick setup (~36 MB).");
+        };
+        refreshInterpNote();
+
+        var interpCard=new ModernCard();
+        interpCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("영상 프레임 보간 (NVIDIA · AMD · Intel)","Video frame interpolation (NVIDIA · AMD · Intel)"),false,12,true));
+        interpCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("Direct3D 11 GPU 광학 흐름으로 NVIDIA, AMD, Intel 어떤 그래픽 카드에서도 1080p·4K·HDR10 영상을 60/120fps로 부드럽게 보간합니다.","Direct3D 11 GPU optical flow smoothly interpolates 1080p, 4K, and HDR10 videos to 60/120fps on NVIDIA, AMD, and Intel GPUs."),true));
+        interpCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("보간 방식","Interpolation mode"),false,10,true));
+        interpCard.Controls.Add(interpMode);
+        interpCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("목표 프레임","Target frame rate"),false,10,true));
+        interpCard.Controls.Add(interpTarget);
+        interpCard.Controls.Add(interpStatus);
+
+        var general=new SettingsStack();general.Controls.Add(ModernUi.Text(Ui.T("일반"),false,21,true));general.Controls.Add(ModernUi.Text(ComponentSetup.Say("편안한 작업 환경을 만들어 보세요.","Make your workspace feel right."),true));general.Controls.Add(appearance);general.Controls.Add(custom);general.Controls.Add(interpCard);
         var associationSettings=new AssociationSettings();
-        pages[0]=ModernUi.Scroll(general);pages[1]=new ComponentSettings(()=>associationSettings.SelectedExtensions);pages[2]=associationSettings;pages[3]=shortcutSettings;
+        var componentSettings=new ComponentSettings(()=>associationSettings.SelectedExtensions);
+        componentSettings.InterpolationChanged+=refreshInterpNote;
+
+        pages[0]=ModernUi.Scroll(general);pages[1]=componentSettings;pages[2]=associationSettings;pages[3]=shortcutSettings;
         foreach(var page in pages){page.Dock=DockStyle.Fill;pageHost.Controls.Add(page);}
         var rail=new SettingsStack{Dock=DockStyle.Top,Padding=new Padding(14,20,10,12)};
         string[] names={Ui.T("일반"),ComponentSetup.Say("구성 요소","Components"),Ui.T("파일 연결"),Ui.T("단축키")};
@@ -386,10 +426,21 @@ sealed class SettingsDialog:Form {
         var heading=ModernUi.Text("DollView  /  "+Ui.T("설정"),false,15,true);heading.Dock=DockStyle.Fill;heading.AutoSize=true;heading.MinimumSize=new Size(0,heading.Font.Height+6);header.Controls.Add(heading,0,0);
         header.Controls.Add(new Label{Text="v"+AppUpdater.CurrentVersion,AutoSize=true,Anchor=AnchorStyles.Right,ForeColor=ModernUi.Muted},1,0);
         var save=new ModernButton{Text=Ui.T("저장"),Primary=true,Name="settingsSave"};var cancel=new ModernButton{Text=ComponentSetup.Say("닫기","Close"),DialogResult=DialogResult.Cancel};AcceptButton=save;CancelButton=cancel;
-        save.Click+=delegate{try{Ui.SaveAll(language.SelectedIndex==1?"en":"ko",new[]{"dark","light","custom"}[theme.SelectedIndex],colors.Colors,shortcutSettings.Draft);DialogResult=DialogResult.OK;}catch(Exception ex){MessageBox.Show(this,ex.Message,Ui.T("설정을 저장하지 못했습니다"));}};
+        save.Click+=delegate{
+            string prevMode=Ui.InterpolationMode,prevTarget=Ui.InterpolationTarget;
+            try{
+                Ui.InterpolationMode=InterpolationRuntime.Modes[interpMode.SelectedIndex];
+                Ui.InterpolationTarget=InterpolationRuntime.Targets[interpTarget.SelectedIndex];
+                Ui.SaveAll(language.SelectedIndex==1?"en":"ko",new[]{"dark","light","custom"}[theme.SelectedIndex],colors.Colors,shortcutSettings.Draft);
+                DialogResult=DialogResult.OK;
+            }catch(Exception ex){
+                Ui.InterpolationMode=prevMode;Ui.InterpolationTarget=prevTarget;
+                MessageBox.Show(this,ex.Message,Ui.T("설정을 저장하지 못했습니다"));
+            }
+        };
         var footer=new TableLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,ColumnCount=2,Padding=new Padding(24,14,16,14)};
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var saveNote=ModernUi.Text(ComponentSetup.Say("언어, 테마, 단축키는 저장하면 적용됩니다.","Save to apply language, appearance, and shortcuts."),true);saveNote.Dock=DockStyle.Fill;footer.Controls.Add(saveNote,0,0);
+        var saveNote=ModernUi.Text(ComponentSetup.Say("변경한 설정은 저장하면 적용됩니다.","Save to apply your changes."),true);saveNote.Dock=DockStyle.Fill;footer.Controls.Add(saveNote,0,0);
         var footerActions=ModernUi.Actions(cancel,save);footerActions.WrapContents=false;footer.Controls.Add(footerActions,1,0);
         Controls.Add(body);Controls.Add(footer);Controls.Add(header);Ui.Apply(this);colors.RefreshSwatches();shortcutSettings.RefreshButtons();SelectPage(0);
         Shown+=delegate{var area=Screen.FromControl(this).WorkingArea;if(Width>area.Width-24||Height>area.Height-24){MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width-24),Math.Min(MinimumSize.Height,area.Height-24));Size=new Size(Math.Min(Width,area.Width-24),Math.Min(Height,area.Height-24));CenterToParent();}ModernUi.TitleBar(this);};

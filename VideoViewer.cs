@@ -6,11 +6,13 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 
 
 using Color=System.Drawing.Color;
+using Timer=System.Windows.Forms.Timer;
 
 namespace LumaView {
 static class MediaFiles {
@@ -236,6 +238,74 @@ sealed class VideoSpeakerButton : Button {
         }finally{g.Restore(state);}
     }
 }
+sealed class VideoInterpButton : Button {
+    string badge="";
+    bool active;
+    public string Badge{get{return badge;}set{string next=value??"";if(badge!=next){badge=next;Invalidate();}}}
+    public bool Active{get{return active;}set{if(active!=value){active=value;Invalidate();}}}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        var g=e.Graphics;var state=g.Save();
+        try{
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            float scale=Math.Min(ClientSize.Width/34f,ClientSize.Height/26f);
+            g.TranslateTransform((ClientSize.Width-30*scale)/2,(ClientSize.Height-24*scale)/2);
+            g.ScaleTransform(scale,scale);
+            Color ink=Enabled?(active?Color.FromArgb(148,229,255):ForeColor):SystemColors.GrayText;
+            float cx=12.5f,cy=12.5f,rOut=8.3f,rIn=6.1f;
+            var pts=new PointF[32];
+            for(int i=0;i<32;i++){
+                double a=i*Math.PI/16.0-Math.PI/2.0;
+                int slot=i%4;
+                float r=(slot==0||slot==1)?rOut:rIn;
+                pts[i]=new PointF(cx+(float)(Math.Cos(a)*r),cy+(float)(Math.Sin(a)*r));
+            }
+            using(var pen=new Pen(ink,1.65f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
+                g.DrawPolygon(pen,pts);
+                g.DrawEllipse(pen,cx-3.0f,cy-3.0f,6.0f,6.0f);
+            }
+            if(!String.IsNullOrEmpty(badge)){
+                var pill=new RectangleF(14.5f,1.5f,15.0f,9.2f);
+                using(var path=ModernUi.Rounded(pill,2.2f))
+                using(var fill=new SolidBrush(active?Color.FromArgb(14,155,212):Color.FromArgb(95,105,120)))
+                    g.FillPath(fill,path);
+                using(var font=new Font("Segoe UI",5.6f,FontStyle.Bold,GraphicsUnit.World))
+                using(var brush=new SolidBrush(Color.White))
+                using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+                    g.DrawString(badge,font,brush,new RectangleF(pill.X,pill.Y+0.3f,pill.Width,pill.Height),fmt);
+            }
+        }finally{g.Restore(state);}
+    }
+}
+sealed class VideoFullscreenButton : Button {
+    bool isFullscreen;
+    public bool IsFullscreen{get{return isFullscreen;}set{if(isFullscreen!=value){isFullscreen=value;Invalidate();}}}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        var g=e.Graphics;var state=g.Save();
+        try{
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float scale=Math.Min(ClientSize.Width/32f,ClientSize.Height/26f);
+            g.TranslateTransform((ClientSize.Width-28*scale)/2,(ClientSize.Height-24*scale)/2);
+            g.ScaleTransform(scale,scale);
+            Color ink=Enabled?ForeColor:SystemColors.GrayText;
+            using(var pen=new Pen(ink,2.0f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
+                if(!isFullscreen){
+                    g.DrawLine(pen,11.5f,10.5f,6.5f,5.5f);
+                    g.DrawLines(pen,new[]{new PointF(6.5f,10.5f),new PointF(6.5f,5.5f),new PointF(11.5f,5.5f)});
+                    g.DrawLine(pen,16.5f,13.5f,21.5f,18.5f);
+                    g.DrawLines(pen,new[]{new PointF(16.5f,18.5f),new PointF(21.5f,18.5f),new PointF(21.5f,13.5f)});
+                }else{
+                    g.DrawLine(pen,6.5f,5.5f,12.0f,11.0f);
+                    g.DrawLines(pen,new[]{new PointF(7.0f,11.0f),new PointF(12.0f,11.0f),new PointF(12.0f,6.0f)});
+                    g.DrawLine(pen,21.5f,18.5f,16.0f,13.0f);
+                    g.DrawLines(pen,new[]{new PointF(21.0f,13.0f),new PointF(16.0f,13.0f),new PointF(16.0f,18.0f)});
+                }
+            }
+        }finally{g.Restore(state);}
+    }
+}
 sealed class VideoViewer : MediaViewerForm {
     readonly VideoSurface host=new VideoSurface();
     readonly ToolStrip tools=new ViewerToolStrip();
@@ -244,20 +314,34 @@ sealed class VideoViewer : MediaViewerForm {
     readonly TrackBar volume=new TrackBar{Minimum=0,Maximum=100,TickStyle=TickStyle.None,Dock=DockStyle.Fill,AutoSize=false,AccessibleName="볼륨 / Volume",Name="videoVolume"};
     readonly Label volumeText=new Label{Dock=DockStyle.Right,Width=38,TextAlign=ContentAlignment.MiddleRight};
     readonly VideoSpeakerButton mute=new VideoSpeakerButton{Dock=DockStyle.Left,Width=36,FlatStyle=FlatStyle.Flat,AccessibleName="음소거 / Mute",Name="videoMute"};
+    readonly VideoInterpButton interpFooterButton=new VideoInterpButton{Dock=DockStyle.Right,Width=36,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,AccessibleName="프레임 보간 설정 / Frame interpolation settings",Name="videoInterpButton"};
+    readonly VideoFullscreenButton fullscreenFooterButton=new VideoFullscreenButton{Dock=DockStyle.Right,Width=34,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,AccessibleName="전체화면 / Fullscreen",Name="videoFullscreenButton"};
+    readonly ContextMenuStrip interpPopup=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true};
     readonly Label hdrBadge=new Label{Text="HDR",Dock=DockStyle.Right,Width=44,TextAlign=ContentAlignment.MiddleCenter,BackColor=Color.FromArgb(74,60,25),ForeColor=Color.FromArgb(255,218,117),Visible=false,Name="videoHdrBadge",AccessibleName="HDR 영상 / HDR video"};
+    readonly Label interpBadge=new Label{Text="60fps",Dock=DockStyle.Right,Width=56,TextAlign=ContentAlignment.MiddleCenter,BackColor=Color.FromArgb(24,62,78),ForeColor=Color.FromArgb(132,224,255),Visible=false,Name="videoInterpBadge",AccessibleName="프레임 보간 / Frame interpolation"};
     readonly ToolTip audioTips=new ToolTip();
     bool sourceHdr;
-    bool syncingAudio,audioChanged;
+    bool syncingAudio,audioChanged,interpChanged,installingInterp;
     string sourceColor="",outputColor="";
+    string interpMode=InterpolationRuntime.NormalizeMode(Ui.InterpolationMode),interpTarget=Ui.InterpolationTarget,lastActiveInterpMode="auto",runtimeInterpOverride;
+    string appliedHwdec="",appliedVideoSync="audio";
+    bool appliedInterpolation;
+    Dictionary<string,object> currentVideoParams;
+    double sourceFrameRate;
+    long frameDropCount,dropWindowBase=-1,dropWindowStartMs;
+    readonly Stopwatch playbackWatch=Stopwatch.StartNew();
+    readonly CancellationTokenSource interpCancel=new CancellationTokenSource();
     readonly Timer timer=new Timer{Interval=33};
     readonly Queue<int> frames=new Queue<int>();
     readonly FullscreenChrome chrome;
-    readonly MpvPlayer player;
+    MpvPlayer player;
     readonly MediaDialInput dialInput;
     readonly WheelSidebar sidebar;
     readonly VideoDialOverlay dialOverlay=new VideoDialOverlay();
+    readonly VideoDialOverlay detailsOverlay=new VideoDialOverlay();
     readonly ToolStripButton sidebarButton;
-    bool dialDirty;
+    bool dialDirty,detailsDirty;
+    int detailsTopInset;
     internal string[] WheelFiles{get;private set;}
     internal int EntryPage,RemainingSteps;
     internal string RequestedImage{get;private set;}
@@ -266,6 +350,7 @@ sealed class VideoViewer : MediaViewerForm {
     int wheelIndex;
     Task startup;
     ToolStripButton play,detailsButton;
+    readonly ToolStripDropDownButton interpButton;
     readonly ToolStripButton modeButton;
     bool fullscreen;
     Rectangle windowBounds;
@@ -273,7 +358,7 @@ sealed class VideoViewer : MediaViewerForm {
     bool ready,paused,ended,dragging,closing,navigating,resumeAfterScrub,flipHorizontal,flipVertical,muted;
     double position,duration,frameRate;
     double? pendingSeek,seekTarget;
-    int loadVersion,width,height;
+    int loadVersion,filterVersion,width,height;
     string codec="",hardware="",current;
     string[] files;
     int index;
@@ -299,54 +384,73 @@ sealed class VideoViewer : MediaViewerForm {
         play=Button(Ui.T("Ⅱ 일시정지"),Toggle);Button(Ui.T("−5초"),delegate{Seek(-5);});Button(Ui.T("+5초"),delegate{Seek(5);});Button(Ui.T("처음으로"),Restart);
         Button(Ui.T("◀ 프레임 (D)"),delegate{StepFrame(-1);});Button(Ui.T("프레임 ▶ (F)"),delegate{StepFrame(1);});
         var flip=new ToolStripDropDownButton(Ui.T("반전"));flip.DropDownItems.Add(Ui.T("좌우 반전"),null,delegate{flipHorizontal=!flipHorizontal;ApplyFlip();});flip.DropDownItems.Add(Ui.T("상하 반전"),null,delegate{flipVertical=!flipVertical;ApplyFlip();});tools.Items.Add(flip);
+        if(interpMode!="off")lastActiveInterpMode=interpMode;
+        interpButton=new ToolStripDropDownButton(Ui.T("보간")){Name="videoInterpMenu",ToolTipText=ComponentSetup.Say("프레임 보간 (I)","Frame interpolation (I)")};
+        interpButton.DropDownOpening+=delegate{RebuildInterpolationMenu();};
+        tools.Items.Add(interpButton);
         volume.Value=Ui.VideoVolume;muted=Ui.VideoMuted;UpdateAudio();
         volume.ValueChanged+=delegate{UpdateAudio();if(syncingAudio)return;audioChanged=true;Ui.VideoVolume=volume.Value;Send("set_property","volume",volume.Value);if(muted&&volume.Value>0)SetMute(false);};
         mute.Click+=delegate{SetMute(!muted);host.Focus();};
         detailsButton=Button(Ui.T("상세 정보"),delegate{});detailsButton.CheckOnClick=true;detailsButton.ToolTipText=Ui.T("상세 정보")+" ("+Shortcuts.Format("details")+")";
-        detailsButton.CheckedChanged+=delegate{details.Visible=detailsButton.Checked;};
+        detailsButton.CheckedChanged+=delegate{SyncDetailsVisibility();};
+        details.TextChanged+=delegate{detailsDirty=true;};
         title.Height=28;title.Padding=new Padding(12,4,0,0);details.Height=64;details.Padding=new Padding(12,6,0,0);details.Visible=false;
         var bottom=new Panel{Height=78,BackColor=Color.FromArgb(38,42,48),Padding=new Padding(8)};
         var audioRow=new Panel{Dock=DockStyle.Bottom,Height=30};
         var audioControls=new Panel{Dock=DockStyle.Right,Width=184};
         audioControls.Controls.Add(volume);audioControls.Controls.Add(mute);audioControls.Controls.Add(volumeText);
         timing.Dock=DockStyle.Fill;timing.TextAlign=ContentAlignment.MiddleLeft;
-        audioRow.Controls.Add(timing);audioRow.Controls.Add(hdrBadge);audioRow.Controls.Add(audioControls);
+        audioRow.Controls.Add(timing);audioRow.Controls.Add(interpBadge);audioRow.Controls.Add(hdrBadge);audioRow.Controls.Add(audioControls);audioRow.Controls.Add(interpFooterButton);audioRow.Controls.Add(fullscreenFooterButton);
+        interpFooterButton.Click+=delegate{ShowFooterInterpolationMenu();};
+        fullscreenFooterButton.Click+=delegate{ToggleFullscreen();};
         audioTips.SetToolTip(hdrBadge,ComponentSetup.Say("HDR 원본 영상 · 화면에 맞춰 HDR 출력 또는 SDR 톤 매핑","HDR source video · HDR output or SDR tone mapping for your display"));
         bottom.Controls.Add(seek);bottom.Controls.Add(audioRow);
-        InstallDropTarget(this);InstallDropTarget(host);InstallDropTarget(tools);InstallDropTarget(title);InstallDropTarget(details);InstallDropTarget(bottom);InstallDropTarget(seek);InstallDropTarget(audioRow);InstallDropTarget(timing);InstallDropTarget(audioControls);InstallDropTarget(volume);InstallDropTarget(mute);InstallDropTarget(volumeText);InstallDropTarget(hdrBadge);
+        InstallDropTarget(this);InstallDropTarget(host);InstallDropTarget(tools);InstallDropTarget(title);InstallDropTarget(details);InstallDropTarget(bottom);InstallDropTarget(seek);InstallDropTarget(audioRow);InstallDropTarget(timing);InstallDropTarget(audioControls);InstallDropTarget(volume);InstallDropTarget(mute);InstallDropTarget(volumeText);InstallDropTarget(hdrBadge);InstallDropTarget(interpBadge);InstallDropTarget(interpFooterButton);InstallDropTarget(fullscreenFooterButton);
         seek.MouseDown+=delegate{if(!ready)return;dragging=true;resumeAfterScrub=!paused&&!ended;paused=true;Send("set_property","pause",true);UpdatePlay();};
         seek.Scroll+=delegate{SeekAbsolute();};
         seek.MouseUp+=delegate{if(!dragging)return;dragging=false;SeekAbsolute();};
         seek.MouseCaptureChanged+=delegate{if(dragging&&!seek.Capture){dragging=false;SeekAbsolute();}};
         host.MouseDown+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left){host.Focus();Toggle();}};Controls.Add(host);
         dialInput.Attach(host,()=>!closing,MoveDial);
-        host.SizeChanged+=delegate{dialDirty=true;};
-        host.LocationChanged+=delegate{dialDirty=true;};
-        LocationChanged+=delegate{dialDirty=true;};
-        chrome=new FullscreenChrome(this,tools,bottom,delegate(Keys key){var msg=new Message();return ProcessCmdKey(ref msg,key);});chrome.AddTop(details);chrome.AddTop(title);
+        host.SizeChanged+=delegate{dialDirty=true;detailsDirty=true;UpdateInterpolationUi();};
+        host.LocationChanged+=delegate{dialDirty=true;detailsDirty=true;};
+        LocationChanged+=delegate{dialDirty=true;detailsDirty=true;};
+        chrome=new FullscreenChrome(this,tools,bottom,delegate(Keys key){var msg=new Message();return ProcessCmdKey(ref msg,key);});chrome.AddTop(title);chrome.BottomPopupOpen=()=>interpPopup.Visible;
+        chrome.TopInsetChanged+=inset=>{detailsTopInset=inset;detailsDirty=true;};
         DockWindowControls();
-        // The chrome applies the general theme; keep the source HDR marker distinct.
+        // The chrome applies the general theme; keep the footer icons and badges crisp and distinct.
         hdrBadge.BackColor=Color.FromArgb(74,60,25);hdrBadge.ForeColor=Color.FromArgb(255,218,117);
+        interpBadge.BackColor=Color.FromArgb(24,62,78);interpBadge.ForeColor=Color.FromArgb(132,224,255);
+        StyleFooterIconButton(mute);
+        StyleFooterIconButton(interpFooterButton);
+        StyleFooterIconButton(fullscreenFooterButton);
+        UpdateAudio();
+        UpdateFullscreenUi();
+        UpdateInterpolationUi();
         HandleCreated+=delegate{ModernUi.TitleBar(this);};
         player=new MpvPlayer(this);player.Message+=OnPlayerMessage;player.Failed+=ShowFailure;
-        timer.Tick+=delegate{UpdateTimeline();DrainNavigation();if(dialDirty)DrawDial();};
+        timer.Tick+=delegate{UpdateTimeline();DrainNavigation();CheckInterpolationDropWatchdog();if(dialDirty)DrawDial();if(detailsDirty)DrawDetailsOverlay();};
         Shown+=delegate{
             // These controls move between the viewer and owned overlays. Measure
             // the final font instead of assuming the original 96-DPI widths.
             audioRow.Height=Math.Max(30,volumeText.Font.Height+12);
             volumeText.Width=TextRenderer.MeasureText("100%",volumeText.Font).Width+8;
             hdrBadge.Width=TextRenderer.MeasureText("HDR",hdrBadge.Font).Width+16;
-            mute.Width=audioRow.Height+6;
-            audioControls.Width=mute.Width+volumeText.Width+Math.Max(80,volumeText.Font.Height*5);
+            interpBadge.Width=TextRenderer.MeasureText("AI 120",interpBadge.Font).Width+16;
+            mute.Width=audioRow.Height+4;
+            interpFooterButton.Width=audioRow.Height+6;
+            fullscreenFooterButton.Width=audioRow.Height+4;
+            audioControls.Width=mute.Width+volumeText.Width+Math.Max(68,volumeText.Font.Height*4);
             bottom.Height=audioRow.Height+Math.Max(28,volumeText.Font.Height+10)+bottom.Padding.Vertical;
             if(placement.FullscreenBounds.HasValue){ToggleFullscreen();Bounds=placement.FullscreenBounds.Value;}
             if(folderFiles!=null){dialInput.ResumeDrag(host);RevealDial();}
             startup=player.Start(host.Handle);LoadCurrent();timer.Start();
         };
-        FormClosed+=delegate{closing=true;loadVersion++;timer.Stop();timer.Dispose();sidebar.Dispose();dialOverlay.Dispose();chrome.Dispose();player.Dispose();audioTips.Dispose();if(audioChanged){try{Ui.Save(Ui.Language,Ui.Theme);}catch(IOException){}catch(UnauthorizedAccessException){}};};
+        FormClosed+=delegate{closing=true;loadVersion++;interpCancel.Cancel();interpCancel.Dispose();interpPopup.Dispose();timer.Stop();timer.Dispose();sidebar.Dispose();dialOverlay.Dispose();detailsOverlay.Dispose();chrome.Dispose();player.Dispose();audioTips.Dispose();if(audioChanged||interpChanged){try{Ui.Save(Ui.Language,Ui.Theme);}catch(IOException){}catch(UnauthorizedAccessException){}};};
     }
     void UpdateAudio(){volumeText.Text=volume.Value+"%";mute.Silent=muted||volume.Value==0;mute.AccessibleName=muted?ComponentSetup.Say("음소거 해제","Unmute"):Ui.T("음소거");audioTips.SetToolTip(mute,mute.AccessibleName+" (M)");mute.BackColor=muted?Color.FromArgb(70,90,110):Color.FromArgb(38,42,48);}
     void SetSourceVideo(Dictionary<string,object> video){
+        currentVideoParams=video;
         sourceColor=ColorDescription(video);object gamma;
         sourceHdr=video!=null&&video.TryGetValue("gamma",out gamma)&&(Convert.ToString(gamma)=="pq"||Convert.ToString(gamma)=="hlg");
         hdrBadge.Visible=ready&&sourceHdr;
@@ -422,26 +526,99 @@ sealed class VideoViewer : MediaViewerForm {
             WindowState=FormWindowState.Normal;
             FormBorderStyle=FormBorderStyle.None;
             Bounds=screen;
-            chrome.AddTop(details);
+            details.Visible=false;
             chrome.Enable();
         }else{
-            dialInput.Reset();sidebar.Hide();dialOverlay.Hide();
+            dialInput.Reset();sidebar.Hide();dialOverlay.Hide();detailsOverlay.Hide();detailsTopInset=0;
             DockWindowControls();
             FormBorderStyle=FormBorderStyle.Sizable;
             Bounds=windowBounds;
             WindowState=windowState;
         }
-        modeButton.Text=fullscreen?ComponentSetup.Say("창 모드","Windowed mode"):ComponentSetup.Say("전체화면","Fullscreen");
+        SyncDetailsVisibility();
+        UpdateFullscreenUi();
         host.Focus();
+    }
+    void ToggleDetails(){
+        detailsButton.Checked=!detailsButton.Checked;
+    }
+    void SyncDetailsVisibility(){
+        if(fullscreen){
+            details.Visible=false;
+            detailsDirty=true;
+            DrawDetailsOverlay();
+        }else{
+            detailsOverlay.Hide();
+            details.Visible=detailsButton.Checked;
+        }
+    }
+    void DrawDetailsOverlay(){
+        detailsDirty=false;
+        if(closing||!fullscreen||!detailsButton.Checked||!Visible||WindowState==FormWindowState.Minimized||String.IsNullOrEmpty(details.Text)){
+            detailsOverlay.Hide();
+            return;
+        }
+        int maxW=Math.Max(160,Math.Min(780,host.ClientSize.Width-32));
+        using(var font=new Font("Malgun Gothic",10.5f,FontStyle.Regular)){
+            SizeF measured;
+            using(var g=CreateGraphics())measured=g.MeasureString(details.Text,font,maxW);
+            int w=Math.Max(60,(int)Math.Ceiling(Math.Min(maxW,measured.Width))+26);
+            int h=Math.Max(34,(int)Math.Ceiling(measured.Height)+20);
+            using(var layer=new Bitmap(w,h,System.Drawing.Imaging.PixelFormat.Format32bppPArgb)){
+                layer.SetResolution(DeviceDpi,DeviceDpi);
+                using(var g=Graphics.FromImage(layer)){
+                    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    using(var path=ModernUi.Rounded(new RectangleF(0.5f,0.5f,w-1,h-1),8))
+                    using(var fill=new SolidBrush(Color.FromArgb(208,16,19,24)))
+                    using(var border=new Pen(Color.FromArgb(72,255,255,255),1)){
+                        g.FillPath(fill,path);
+                        g.DrawPath(border,path);
+                    }
+                    g.DrawString(details.Text,font,Brushes.White,new RectangleF(13,10,maxW,measured.Height+4));
+                }
+                Point pos=host.PointToScreen(new Point(14,14+detailsTopInset));
+                detailsOverlay.Present(this,layer,pos,1f);
+            }
+        }
+    }
+    static void StyleFooterIconButton(Button button){
+        button.FlatStyle=FlatStyle.Flat;
+        button.FlatAppearance.BorderSize=0;
+        button.FlatAppearance.MouseOverBackColor=Color.FromArgb(62,70,82);
+        button.FlatAppearance.MouseDownBackColor=Color.FromArgb(76,86,100);
+        button.BackColor=Color.FromArgb(38,42,48);
+        button.ForeColor=Color.FromArgb(235,238,243);
+        button.Text="";
+    }
+    void UpdateFullscreenUi(){
+        string label=fullscreen?ComponentSetup.Say("창 모드","Windowed mode"):ComponentSetup.Say("전체화면","Fullscreen");
+        modeButton.Text=label;
+        fullscreenFooterButton.IsFullscreen=fullscreen;
+        fullscreenFooterButton.AccessibleName=label;
+        audioTips.SetToolTip(fullscreenFooterButton,label+" ("+Shortcuts.Format("fullscreen")+")");
     }
     ToolStripButton Button(string label,Action action){var b=new ToolStripButton(label){DisplayStyle=ToolStripItemDisplayStyle.Text,Padding=new Padding(4,3,4,3)};b.Click+=delegate{action();};tools.Items.Add(b);return b;}
     async void Send(params object[] command){try{if(startup!=null)await startup;if(!closing)await player.Command(command);}catch(Exception ex){if(!closing)ShowFailure(ex.Message);}}
-    async void LoadCurrent(){
-        int version=++loadVersion;player.CancelNavigation();pendingSeek=seekTarget=null;frames.Clear();dragging=resumeAfterScrub=false;
-        current=files[index];ready=false;sourceHdr=false;hdrBadge.Visible=false;paused=false;ended=false;duration=position=frameRate=0;width=height=0;codec=hardware=sourceColor=outputColor="";flipHorizontal=flipVertical=false;
+    double? pendingResumePosition;
+    async void LoadCurrent(double? resumeAt=null){
+        int version=++loadVersion;filterVersion++;player.CancelNavigation();pendingSeek=seekTarget=null;frames.Clear();dragging=resumeAfterScrub=false;
+        pendingResumePosition=resumeAt;
+        current=files[index];ready=false;sourceHdr=false;hdrBadge.Visible=false;interpBadge.Visible=false;paused=false;ended=false;duration=position=frameRate=sourceFrameRate=0;width=height=0;codec=hardware=sourceColor=outputColor="";currentVideoParams=null;flipHorizontal=flipVertical=false;runtimeInterpOverride=null;frameDropCount=0;ResetDropWatchdog();
         wheelIndex=Array.IndexOf(WheelFiles,current);sidebar.Select(WheelFiles,wheelIndex,null);
-        seek.Value=0;seek.Enabled=false;timing.Text=Ui.T("불러오는 중…");title.Text=Path.GetFileName(current);Text=AppUpdater.WindowTitle(title.Text);details.Text="";UpdatePlay();
-        try{await startup;if(closing||version!=loadVersion)return;await player.Command("set_property","vf","");if(closing||version!=loadVersion)return;await player.Command("loadfile",current,"replace");}
+        seek.Value=0;seek.Enabled=false;timing.Text=Ui.T("불러오는 중…");title.Text=Path.GetFileName(current);Text=AppUpdater.WindowTitle(title.Text);details.Text="";UpdatePlay();UpdateInterpolationUi();
+        try{
+            await startup;if(closing||version!=loadVersion)return;
+            string effective=InterpolationRuntime.EffectiveMode(interpMode);
+            string desiredHwdec=InterpolationRuntime.UsesVapourSynth(effective)&&player.InterpolationEnvironmentActive?"auto-copy":"auto";
+            await player.Command("set_property","vf","");
+            if(appliedHwdec!=desiredHwdec){
+                await player.Command("set_property","hwdec",desiredHwdec);
+                appliedHwdec=desiredHwdec;
+            }
+            if(closing||version!=loadVersion)return;
+            await player.Command("loadfile",current,"replace");
+        }
         catch(Exception ex){if(!closing&&version==loadVersion)ShowFailure(ex.Message);}
     }
     async Task<object> Property(string name){try{return await player.Command("get_property",name);}catch(InvalidOperationException){return null;}}
@@ -449,10 +626,19 @@ sealed class VideoViewer : MediaViewerForm {
         int version=loadVersion;
         try{
             string path=Convert.ToString(await Property("path"));if(closing||version!=loadVersion||!String.Equals(path,current,StringComparison.OrdinalIgnoreCase))return;
-            double nextDuration=Number(await Property("duration")),nextRate=Number(await Property("estimated-vf-fps")),nextPosition=Number(await Property("time-pos"));string nextCodec=Convert.ToString(await Property("video-codec")),nextHardware=Convert.ToString(await Property("hwdec-current"));
+            double nextDuration=Number(await Property("duration")),nextSourceRate=Number(await Property("container-fps")),nextRate=Number(await Property("estimated-vf-fps")),nextPosition=Number(await Property("time-pos"));string nextCodec=Convert.ToString(await Property("video-codec")),nextHardware=Convert.ToString(await Property("hwdec-current"));
             var video=await Property("video-params") as Dictionary<string,object>;int nextWidth=video==null?0:Convert.ToInt32(video["w"]),nextHeight=video==null?0:Convert.ToInt32(video["h"]);
-            if(closing||version!=loadVersion)return;duration=nextDuration;frameRate=nextRate;position=nextPosition;codec=nextCodec;hardware=nextHardware;width=nextWidth;height=nextHeight;ready=true;SetSourceVideo(video);seek.Enabled=duration>0;paused=false;await player.Command("set_property","pause",false);
-            if(closing||version!=loadVersion)return;title.Text=Path.GetFileName(current)+"  ·  "+width+" × "+height;UpdateDetails();UpdatePlay();host.Focus();
+            if(closing||version!=loadVersion)return;
+            duration=nextDuration;sourceFrameRate=nextSourceRate>0?nextSourceRate:nextRate;frameRate=nextRate>0?nextRate:sourceFrameRate;position=nextPosition;codec=nextCodec;hardware=nextHardware;width=nextWidth;height=nextHeight;ready=true;SetSourceVideo(video);seek.Enabled=duration>0;
+            await ApplyVideoFiltersAsync();
+            if(closing||version!=loadVersion)return;
+            if(pendingResumePosition.HasValue&&pendingResumePosition.Value>0&&pendingResumePosition.Value<duration){
+                double resume=pendingResumePosition.Value;pendingResumePosition=null;
+                await player.Command("seek",resume,"absolute+exact");
+                position=Number(await Property("time-pos"));
+            }else pendingResumePosition=null;
+            paused=false;await player.Command("set_property","pause",false);
+            if(closing||version!=loadVersion)return;title.Text=Path.GetFileName(current)+"  ·  "+width+" × "+height;UpdateInterpolationUi();UpdateDetails();UpdatePlay();host.Focus();
         }catch(Exception ex){if(!closing&&version==loadVersion)ShowFailure(ex.Message);}
     }
     void OnPlayerMessage(Dictionary<string,object> data){
@@ -473,20 +659,34 @@ sealed class VideoViewer : MediaViewerForm {
         if(name=="mute"){muted=Convert.ToBoolean(value);UpdateAudio();}
         if(name=="video-params"){SetSourceVideo(value as Dictionary<string,object>);if(ready)UpdateDetails();}
         if(name=="video-target-params"){outputColor=ColorDescription(value as Dictionary<string,object>);if(ready)UpdateDetails();}
+        if(name=="container-fps"){double fps=Number(value);if(fps>0)sourceFrameRate=fps;if(ready)UpdateDetails();}
+        if(name=="estimated-vf-fps"){double fps=Number(value);if(fps>0){frameRate=fps;if(ready){UpdateInterpolationUi();UpdateDetails();}}}
+        if(name=="frame-drop-count"){frameDropCount=(long)Math.Round(Number(value));}
         if(name=="time-pos")position=Number(value);
         if(name=="duration")duration=Number(value);
-        if(name=="pause"&&!dragging&&!navigating){paused=Convert.ToBoolean(value);UpdatePlay();}
+        if(name=="pause"&&!dragging&&!navigating){paused=Convert.ToBoolean(value);if(!paused)ResetDropWatchdog();UpdatePlay();}
         if(name=="eof-reached"){ended=Convert.ToBoolean(value);if(ended){paused=true;UpdatePlay();}}
         if(name=="video-codec")codec=Convert.ToString(value);
         if(name=="hwdec-current"){hardware=Convert.ToString(value);if(ready)UpdateDetails();}
     }
     static double Number(object value){return value==null?0:Convert.ToDouble(value,System.Globalization.CultureInfo.InvariantCulture);}
-    void ShowFailure(string error){if(closing)return;ready=false;sourceHdr=false;hdrBadge.Visible=false;paused=true;seek.Enabled=false;pendingSeek=seekTarget=null;frames.Clear();resumeAfterScrub=false;player.CancelNavigation();play.Text=Ui.T("재생 불가");details.Visible=true;details.Text=error;title.Text=Ui.T("재생할 수 없는 영상: ")+Path.GetFileName(current);}
+    void ShowFailure(string error){if(closing)return;ready=false;sourceHdr=false;hdrBadge.Visible=false;interpBadge.Visible=false;paused=true;seek.Enabled=false;pendingSeek=seekTarget=null;frames.Clear();resumeAfterScrub=false;player.CancelNavigation();play.Text=Ui.T("재생 불가");details.Text=error;detailsButton.Checked=true;SyncDetailsVisibility();title.Text=Ui.T("재생할 수 없는 영상: ")+Path.GetFileName(current);}
     void UpdatePlay(){play.Text=ended?Ui.T("▶ 다시 재생"):paused?Ui.T("▶ 재생"):Ui.T("Ⅱ 일시정지");}
     void UpdateTimeline(){if(!ready)return;double shown=pendingSeek??seekTarget??position;if(!dragging&&duration>0)seek.Value=Math.Max(0,Math.Min(10000,(int)(shown/duration*10000)));double time=dragging?duration*seek.Value/10000.0:shown;string text=TimeText(time)+" / "+TimeText(duration);timing.Text=TextRenderer.MeasureText(text,timing.Font).Width>timing.Width?CompactTime(time)+" / "+CompactTime(duration):text;}
     static string CompactTime(double seconds){var t=TimeSpan.FromSeconds(Math.Max(0,seconds));return (t.TotalHours>=1?((int)t.TotalHours)+":"+t.Minutes.ToString("00"):((int)t.TotalMinutes).ToString("00"))+":"+t.Seconds.ToString("00");}
     static string TimeText(double seconds){var t=TimeSpan.FromSeconds(Math.Max(0,seconds));return ((int)t.TotalHours).ToString("00")+":"+t.Minutes.ToString("00")+":"+t.Seconds.ToString("00")+"."+t.Milliseconds.ToString("000");}
-    void UpdateDetails(){try{var file=new FileInfo(current);details.Text=String.Format(Ui.T("파일: {0}  [{1}/{2}]\n크기: {3:N2} MB  ·  수정: {4:yyyy-MM-dd HH:mm:ss}  ·  영상: {5} × {6}  ·  길이: {7}"),file.Name,index+1,files.Length,file.Length/1048576.0,file.LastWriteTime,width,height,TimeText(duration))+"\nmpv / FFmpeg · "+codec+" · "+frameRate.ToString("0.###")+" fps · "+(String.IsNullOrEmpty(hardware)||hardware=="no"?"CPU":hardware)+" · "+sourceColor+(String.IsNullOrEmpty(outputColor)?"":" → "+outputColor);}catch(IOException){}}
+    void UpdateDetails(){
+        try{
+            var file=new FileInfo(current);
+            string fpsInfo=sourceFrameRate>0&&Math.Abs(frameRate-sourceFrameRate)>1.0
+                ?sourceFrameRate.ToString("0.###")+" → "+frameRate.ToString("0.###")+" fps"
+                :frameRate.ToString("0.###")+" fps";
+            string effective=ActiveEffectiveMode();
+            string adaptNote=runtimeInterpOverride==null?"":ComponentSetup.Say(" · 자동 최적화"," · Auto-adapted");
+            string interpText=effective=="off"?"":" · "+InterpolationRuntime.ShortModeLabel(effective)+(InterpolationRuntime.UsesVapourSynth(effective)?" ("+InterpolationRuntime.ShortTargetLabel(interpTarget)+")":"")+adaptNote;
+            details.Text=String.Format(Ui.T("파일: {0}  [{1}/{2}]\n크기: {3:N2} MB  ·  수정: {4:yyyy-MM-dd HH:mm:ss}  ·  영상: {5} × {6}  ·  길이: {7}"),file.Name,index+1,files.Length,file.Length/1048576.0,file.LastWriteTime,width,height,TimeText(duration))+"\nmpv / FFmpeg · "+codec+" · "+fpsInfo+interpText+" · "+(String.IsNullOrEmpty(hardware)||hardware=="no"?"CPU":hardware)+" · "+sourceColor+(String.IsNullOrEmpty(outputColor)?"":" → "+outputColor);
+        }catch(IOException){}
+    }
     void Toggle(){if(!ready)return;if(ended){Restart();return;}resumeAfterScrub=false;paused=!paused;Send("set_property","pause",paused);UpdatePlay();}
     void Restart(){if(!ready)return;paused=true;Send("set_property","pause",true);resumeAfterScrub=true;QueueSeek(0);}
     void Seek(double delta){if(!ready||duration<=0)return;QueueSeek((pendingSeek??seekTarget??position)+delta);}
@@ -497,7 +697,7 @@ sealed class VideoViewer : MediaViewerForm {
         navigating=true;int version=loadVersion;
         try{
             while(ready&&!closing&&version==loadVersion&&(pendingSeek.HasValue||frames.Count>0)){
-                if(pendingSeek.HasValue){double target=pendingSeek.Value;pendingSeek=null;seekTarget=target;await player.Navigate(position,false,"seek",target,"absolute+exact");}
+                if(pendingSeek.HasValue){double target=pendingSeek.Value;pendingSeek=null;seekTarget=target;await player.Navigate(position,false,"seek",target,"absolute+exact");ResetDropWatchdog();}
                 else{int direction=frames.Dequeue();if((direction<0&&position<.00001)||(direction>0&&ended))continue;await player.Command("set_property","pause",true);await player.Navigate(position,true,direction<0?"frame-back-step":"frame-step");}
                 if(closing||version!=loadVersion)return;position=Number(await Property("time-pos"));seekTarget=null;UpdateTimeline();
             }
@@ -509,8 +709,207 @@ sealed class VideoViewer : MediaViewerForm {
     void StepFrame(int direction){if(!ready||duration<=0||width<=0||(direction>0&&ended)||(direction<0&&position<=.000001))return;resumeAfterScrub=false;paused=true;if(direction<0)ended=false;Send("set_property","pause",true);if(frames.Count<120)frames.Enqueue(direction);UpdatePlay();}
     // Retained for existing time-grid calculations; decoder stepping does not use it.
     internal static double FrameTarget(double position,int direction,double fps,double length){double frame=Math.Floor(position*fps+.0001)+direction;return Math.Max(0,Math.Min(Math.Max(0,Math.Ceiling(length*fps)-1),frame))/fps;}
-    void ApplyFlip(){string filter=flipHorizontal?(flipVertical?"hflip,vflip":"hflip"):(flipVertical?"vflip":"");Send("set_property","vf",filter);}
+    string FlipFilter(){return flipHorizontal?(flipVertical?"hflip,vflip":"hflip"):(flipVertical?"vflip":"");}
+    void ApplyFlip(){ApplyVideoFilters();}
+    async void ApplyVideoFilters(){
+        try{await ApplyVideoFiltersAsync();}
+        catch(Exception ex){if(!closing){details.Visible=true;details.Text=ex.Message;}}
+    }
+    string ActiveEffectiveMode(){return InterpolationRuntime.EffectiveMode(runtimeInterpOverride??interpMode);}
+    void ResetDropWatchdog(){dropWindowBase=-1;dropWindowStartMs=playbackWatch.ElapsedMilliseconds+2500;}
+    void CheckInterpolationDropWatchdog(){
+        if(!ready||paused||ended||dragging||navigating||closing)return;
+        string effective=ActiveEffectiveMode();
+        if(!InterpolationRuntime.UsesVapourSynth(effective))return;
+        if(InterpolationRuntime.ShouldSkipForSourceFps(interpTarget,sourceFrameRate))return;
+        long now=playbackWatch.ElapsedMilliseconds;
+        if(now<dropWindowStartMs)return;
+        if(dropWindowBase<0){dropWindowBase=frameDropCount;dropWindowStartMs=now+2500;return;}
+        long dropped=frameDropCount-dropWindowBase;
+        dropWindowBase=frameDropCount;
+        dropWindowStartMs=now+2500;
+        if(dropped<35)return;
+        runtimeInterpOverride=(effective=="quality"||effective=="auto")?"fast":"display";
+        ApplyVideoFilters();
+    }
+    async Task ApplyVideoFiltersAsync(){
+        if(closing||startup==null)return;
+        int lv=loadVersion,fv=++filterVersion;
+        await startup;if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        ResetDropWatchdog();
+        string effective=ActiveEffectiveMode();
+        string flip=FlipFilter();
+        bool wantVs=InterpolationRuntime.UsesVapourSynth(effective)&&!InterpolationRuntime.ShouldSkipForSourceFps(interpTarget,sourceFrameRate);
+        if(InterpolationRuntime.UsesVapourSynth(effective)&&!player.InterpolationEnvironmentActive){
+            RestartPlayerForInterpolation();
+            return;
+        }
+        bool wantInterp=effective=="display";
+        string wantSync=wantInterp?"display-resample":"audio";
+        string wantHwdec=wantVs?"auto-copy":"auto";
+        string wantVf=wantVs?InterpolationRuntime.BuildVapourSynthFilter(effective,interpTarget,currentVideoParams):"";
+        if(!String.IsNullOrEmpty(flip))wantVf=String.IsNullOrEmpty(wantVf)?flip:wantVf+","+flip;
+
+        if(!wantInterp&&appliedInterpolation){
+            await player.Command("set_property","interpolation",false);
+            appliedInterpolation=false;
+            if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        }
+        if(appliedVideoSync!=wantSync){
+            await player.Command("set_property","video-sync",wantSync);
+            appliedVideoSync=wantSync;
+            if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        }
+        if(appliedHwdec!=wantHwdec){
+            // Clear vf before switching hwdec so mpv never tears down VapourSynth twice during decoder reinit.
+            await player.Command("set_property","vf","");
+            if(closing||lv!=loadVersion||fv!=filterVersion)return;
+            await player.Command("set_property","hwdec",wantHwdec);
+            appliedHwdec=wantHwdec;
+            if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        }
+        await player.Command("set_property","vf",wantVf);
+        if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        if(wantInterp){
+            await player.Command("set_property","tscale","oversample");
+            if(closing||lv!=loadVersion||fv!=filterVersion)return;
+            if(!appliedInterpolation){
+                await player.Command("set_property","interpolation",true);
+                appliedInterpolation=true;
+            }
+        }
+        if(closing||lv!=loadVersion||fv!=filterVersion)return;
+        UpdateInterpolationUi();
+        if(ready)UpdateDetails();
+    }
+    void RestartPlayerForInterpolation(){
+        if(closing)return;
+        double resume=position;
+        player.Message-=OnPlayerMessage;player.Failed-=ShowFailure;
+        player.Dispose();
+        appliedHwdec="";appliedVideoSync="audio";appliedInterpolation=false;
+        player=new MpvPlayer(this);player.Message+=OnPlayerMessage;player.Failed+=ShowFailure;
+        startup=player.Start(host.Handle);
+        LoadCurrent(resume);
+    }
+    void PopulateInterpolationItems(ToolStripItemCollection items){
+        items.Clear();
+        bool installed=InterpolationRuntime.IsReady;
+        foreach(string m in InterpolationRuntime.Modes){
+            string mode=m;
+            string label=InterpolationRuntime.ModeLabel(mode);
+            if(!installed&&InterpolationRuntime.UsesVapourSynth(mode)&&mode!="auto")
+                label+=" "+ComponentSetup.Say("(설치 필요)","(install required)");
+            var item=new ToolStripMenuItem(label){Checked=interpMode==mode};
+            item.Click+=delegate{SetInterpolationMode(mode);};
+            items.Add(item);
+        }
+        items.Add(new ToolStripSeparator());
+        foreach(string t in InterpolationRuntime.Targets){
+            string target=t;
+            var item=new ToolStripMenuItem(ComponentSetup.Say("목표: ","Target: ")+InterpolationRuntime.TargetLabel(target)){Checked=interpTarget==target};
+            item.Click+=delegate{SetInterpolationTarget(target);};
+            items.Add(item);
+        }
+        if(!installed||installingInterp){
+            items.Add(new ToolStripSeparator());
+            var installItem=new ToolStripMenuItem(
+                installingInterp?ComponentSetup.Say("프레임 보간 설치 중…","Installing interpolation…")
+                :ComponentSetup.Say("프레임 보간 한 번에 설치 (약 36 MB)…","Install frame interpolation (~36 MB)…")){Enabled=!installingInterp};
+            installItem.Click+=delegate{InstallInterpolationInViewer(interpMode=="off"?"auto":interpMode);};
+            items.Add(installItem);
+        }
+    }
+    void RebuildInterpolationMenu(){
+        PopulateInterpolationItems(interpButton.DropDownItems);
+        Ui.Apply(interpButton.DropDown);
+    }
+    void ShowFooterInterpolationMenu(){
+        if(interpPopup.Visible){interpPopup.Close();return;}
+        PopulateInterpolationItems(interpPopup.Items);
+        Ui.Apply(interpPopup);
+        var pref=interpPopup.GetPreferredSize(Size.Empty);
+        Point screenAnchor=interpFooterButton.PointToScreen(new Point(interpFooterButton.Width-pref.Width,-pref.Height-4));
+        var area=Screen.FromControl(this).WorkingArea;
+        if(fullscreen)area=Screen.FromControl(this).Bounds;
+        int x=Math.Max(area.Left+4,Math.Min(area.Right-pref.Width-4,screenAnchor.X));
+        int y=Math.Max(area.Top+4,screenAnchor.Y);
+        interpPopup.Show(new Point(x,y));
+    }
+    internal void SetInterpolationMode(string mode){
+        mode=InterpolationRuntime.NormalizeMode(mode);
+        if(InterpolationRuntime.UsesVapourSynth(mode)&&mode!="auto"&&!InterpolationRuntime.IsReady){
+            var answer=MessageBox.Show(this,
+                ComponentSetup.Say("Direct3D 11 GPU 광학 흐름 프레임 보간 엔진을 설치할까요? (약 36 MB)\nNVIDIA, AMD, Intel 어떤 그래픽 카드에서도 4K·HDR10까지 부드럽게 작동합니다.","Install the Direct3D 11 GPU Optical Flow frame interpolation runtime? (~36 MB)\nWorks smoothly across NVIDIA, AMD, and Intel GPUs including 4K HDR10."),
+                ComponentSetup.Say("프레임 보간 설치","Install frame interpolation"),
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question);
+            if(answer==DialogResult.Yes)InstallInterpolationInViewer(mode);
+            return;
+        }
+        runtimeInterpOverride=null;
+        interpMode=mode;Ui.InterpolationMode=mode;interpChanged=true;
+        if(mode!="off")lastActiveInterpMode=mode;
+        UpdateInterpolationUi();
+        ApplyVideoFilters();host.Focus();
+    }
+    internal void SetInterpolationTarget(string target){
+        if(!InterpolationRuntime.IsValidTarget(target))return;
+        runtimeInterpOverride=null;
+        interpTarget=target;Ui.InterpolationTarget=target;interpChanged=true;
+        if(interpMode!="off")ApplyVideoFilters();
+        else UpdateInterpolationUi();
+        host.Focus();
+    }
+    void ToggleInterpolation(){
+        if(interpMode!="off")SetInterpolationMode("off");
+        else SetInterpolationMode(InterpolationRuntime.IsReady?lastActiveInterpMode:"auto");
+    }
+    async void InstallInterpolationInViewer(string targetModeAfterInstall){
+        if(installingInterp||closing)return;
+        installingInterp=true;
+        details.Visible=true;detailsButton.Checked=true;
+        try{
+            details.Text=ComponentSetup.Say("프레임 보간 엔진 한 번에 설치 중…","Installing frame interpolation engine…");
+            await InterpolationRuntime.PrepareAsync(msg=>{
+                if(!closing&&!IsDisposed)BeginInvoke((Action)delegate{if(!closing&&!IsDisposed)details.Text=msg;});
+            },interpCancel.Token);
+            if(closing)return;
+            interpMode=InterpolationRuntime.IsValidMode(targetModeAfterInstall)&&targetModeAfterInstall!="off"?targetModeAfterInstall:"auto";
+            lastActiveInterpMode=interpMode;
+            Ui.InterpolationMode=interpMode;interpChanged=true;
+            details.Text=ComponentSetup.Say("프레임 보간 엔진 설치 완료! 영상에 바로 적용하는 중…","Frame interpolation installed! Applying to playback…");
+            RestartPlayerForInterpolation();
+        }catch(OperationCanceledException){
+            if(!closing)details.Text=ComponentSetup.Say("프레임 보간 설치가 취소되었습니다.","Frame interpolation installation was cancelled.");
+        }catch(Exception ex){
+            if(!closing)details.Text=ex.Message;
+        }finally{
+            installingInterp=false;
+            if(!closing)UpdateInterpolationUi();
+        }
+    }
+    void UpdateInterpolationUi(){
+        string effective=ActiveEffectiveMode();
+        bool active=effective!="off";
+        interpButton.Text=active?Ui.T("보간")+" · "+InterpolationRuntime.ShortModeLabel(effective):Ui.T("보간");
+        bool skipped=active&&InterpolationRuntime.UsesVapourSynth(effective)&&InterpolationRuntime.ShouldSkipForSourceFps(interpTarget,sourceFrameRate);
+        bool showBadge=ready&&active&&!skipped&&ClientSize.Width>=560;
+        if(showBadge){
+            string prefix=effective=="quality"?"HQ ":effective=="display"?"SYNC":"GPU ";
+            string label=effective=="display"?"SYNC":prefix+InterpolationRuntime.ShortTargetLabel(interpTarget).Replace("fps","");
+            interpBadge.Text=label;
+            interpBadge.Width=TextRenderer.MeasureText(label,interpBadge.Font).Width+14;
+            audioTips.SetToolTip(interpBadge,InterpolationRuntime.ModeLabel(effective)+" · "+InterpolationRuntime.TargetLabel(interpTarget)+" (I)");
+        }
+        interpBadge.Visible=showBadge;
+        interpFooterButton.Active=active&&!skipped;
+        interpFooterButton.Badge=!active||skipped?"":effective=="display"?"HZ":interpTarget=="120"?"120":interpTarget=="2x"?"2X":interpTarget=="display"?"HZ":"60";
+        interpFooterButton.BackColor=active&&!skipped?Color.FromArgb(28,54,68):Color.FromArgb(38,42,48);
+        audioTips.SetToolTip(interpFooterButton,
+            ComponentSetup.Say("프레임 보간 설정","Frame interpolation settings")+" · "+
+            (active?InterpolationRuntime.ShortModeLabel(effective)+" ("+InterpolationRuntime.TargetLabel(interpTarget)+")":ComponentSetup.Say("끔","Off"))+" (I)");
+    }
     void Next(int delta){int next=Math.Max(0,Math.Min(files.Length-1,index+delta));if(next!=index){index=next;LoadCurrent();}}
-    protected override bool ProcessCmdKey(ref Message msg,Keys key){if(Shortcuts.Matches("fullscreen",key)){ToggleFullscreen();return true;}if(Shortcuts.Matches("details",key)){detailsButton.PerformClick();return true;}switch(key){case Keys.Escape:Close();return true;case Keys.Space:Toggle();return true;case Keys.M:SetMute(!muted);return true;case Keys.Up:volume.Value=Math.Min(100,volume.Value+5);return true;case Keys.Down:volume.Value=Math.Max(0,volume.Value-5);return true;case Keys.Left:Seek(-5);return true;case Keys.Right:Seek(5);return true;case Keys.D:StepFrame(-1);return true;case Keys.F:StepFrame(1);return true;case Keys.PageDown:Next(1);return true;case Keys.PageUp:Next(-1);return true;case Keys.Home:if(ready)QueueSeek(0);return true;}return base.ProcessCmdKey(ref msg,key);}
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){if(Shortcuts.Matches("fullscreen",key)){ToggleFullscreen();return true;}if(Shortcuts.Matches("details",key)){ToggleDetails();return true;}switch(key){case Keys.Escape:Close();return true;case Keys.Space:Toggle();return true;case Keys.I:ToggleInterpolation();return true;case Keys.M:SetMute(!muted);return true;case Keys.Up:volume.Value=Math.Min(100,volume.Value+5);return true;case Keys.Down:volume.Value=Math.Max(0,volume.Value-5);return true;case Keys.Left:Seek(-5);return true;case Keys.Right:Seek(5);return true;case Keys.D:StepFrame(-1);return true;case Keys.F:StepFrame(1);return true;case Keys.PageDown:Next(1);return true;case Keys.PageUp:Next(-1);return true;case Keys.Home:if(ready)QueueSeek(0);return true;}return base.ProcessCmdKey(ref msg,key);}
 }
 }

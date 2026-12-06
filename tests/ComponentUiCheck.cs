@@ -23,6 +23,7 @@ class ComponentUiCheck {
                 settings.Show();var controls=Walk(settings).ToArray();
                 settings.GetType().GetMethod("SelectPage",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(settings,new object[]{1});
                 controls.OfType<CheckBox>().Single(x=>x.Name=="setupFileAssociations").Checked=false;
+                controls.OfType<CheckBox>().Single(x=>x.Name=="setupInterpolation").Checked=false;
                 var prepare=controls.OfType<Button>().Single(x=>x.Name=="prepareComponents");
                 var status=controls.OfType<Label>().Single(x=>x.Name=="componentStatus");
                 prepare.PerformClick();var watch=Stopwatch.StartNew();

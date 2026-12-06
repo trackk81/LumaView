@@ -21,6 +21,9 @@ jobs:
       - name: Build native Explorer thumbnail provider
         shell: pwsh
         run: .\shell-thumbnail\rebuild.ps1
+      - name: Build native GPU optical flow plugin
+        shell: pwsh
+        run: .\gpu-flow\rebuild.ps1
       - name: Test registration and update validation
         shell: pwsh
         run: .\scripts\test-release.ps1 -NoUI

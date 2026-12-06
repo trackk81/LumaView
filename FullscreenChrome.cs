@@ -50,6 +50,7 @@ sealed class FullscreenChrome : IDisposable {
     DateTime topUntil,bottomUntil;
     bool enabled,disposed;
     internal event Action<int> TopInsetChanged;
+    internal Func<bool> BottomPopupOpen;
     void ReportTopInset(){
         var handler=TopInsetChanged;
         if(handler!=null)handler(top.Visible?top.Height:0);
@@ -98,7 +99,8 @@ sealed class FullscreenChrome : IDisposable {
     void Tick(){
         if(!enabled||owner.IsDisposed)return;
         Form active=Form.ActiveForm;
-        bool foreground=owner.Enabled&&(active==owner||active==top||active==bottom);
+        bool popupOpen=BottomPopupOpen!=null&&BottomPopupOpen();
+        bool foreground=owner.Enabled&&(active==owner||active==top||active==bottom||popupOpen);
         if(!foreground||owner.WindowState==FormWindowState.Minimized){top.Hide();bottom.Hide();return;}
         Rectangle area=owner.RectangleToScreen(owner.ClientRectangle);
         // Control.Visible also becomes false when its parent is hidden. Keep the
@@ -114,11 +116,11 @@ sealed class FullscreenChrome : IDisposable {
         // A small margin keeps the bar stable at its lower/upper edge.
         bool overTop=inOwner&&mouse.Y<topBounds.Bottom+(top.Visible?12:0);
         bool overBottom=inOwner&&mouse.Y>=bottomBounds.Top-(bottom.Visible?12:0);
-        bool interacting=Control.MouseButtons!=MouseButtons.None||DropDownOpen();
+        bool interacting=Control.MouseButtons!=MouseButtons.None||DropDownOpen()||popupOpen;
         if(overTop||(top.ContainsFocus&&interacting)||EditorFocused(top))topUntil=now.AddSeconds(2.2);
-        if(overBottom||(bottom.ContainsFocus&&interacting)||EditorFocused(bottom))bottomUntil=now.AddSeconds(2.2);
+        if(overBottom||popupOpen||(bottom.ContainsFocus&&interacting)||EditorFocused(bottom))bottomUntil=now.AddSeconds(2.2);
         ShowBar(top,pin.Checked||now<topUntil||DropDownOpen());
-        if(footer!=null)ShowBar(bottom,pin.Checked||now<bottomUntil);
+        if(footer!=null)ShowBar(bottom,pin.Checked||now<bottomUntil||popupOpen);
     }
     bool DropDownOpen(){foreach(ToolStripItem item in toolbar.Items){var drop=item as ToolStripDropDownItem;if(drop!=null&&drop.DropDown.Visible)return true;var combo=item as ToolStripComboBox;if(combo!=null&&combo.DroppedDown)return true;}return toolbar.OverflowButton.DropDown.Visible;}
     static bool EditorFocused(Control root){
