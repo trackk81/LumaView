@@ -449,7 +449,7 @@ sealed class SettingsDialog:Form {
 partial class Viewer {
     void ShowSettings(){using(var dialog=new SettingsDialog())if(dialog.ShowDialog(this)==DialogResult.OK){
         foreach(Form form in Application.OpenForms)Ui.Apply(form);Ui.Apply(toolbar);Ui.Apply(canvas.ContextMenuStrip);
-        RefreshShortcutTooltips();RefreshPrintLabels();
+        RefreshShortcutTooltips();RefreshPrintLabels();RefreshCompareButton();
         foreach(TreeNode node in folders.Nodes)node.Text=Ui.T(node.Text);
         foreach(ListViewItem item in fileList.Items)ApplyGalleryItemText(item);
         UpdateInfo();

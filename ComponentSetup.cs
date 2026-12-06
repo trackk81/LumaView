@@ -30,6 +30,7 @@ static class ComponentSetup {
     }
     internal static bool HasFiles(params string[] names){return names.All(n=>File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,n)));}
     internal static string[][] BundledComponents(){return new[]{
+        new[]{Say("GPU 프레임 보간 플러그인 (NVIDIA NVOF · D3D11)","GPU frame interpolation plugin (NVIDIA NVOF · D3D11)"),"DollView.GpuFlow.dll"},
         new[]{Say("3D 포맷 변환기","3D format converter"),"model-converter/DollView.Convert.exe"},
         new[]{Say("확장 이미지 코덱","Extended image codecs"),"codecs/magick.exe"},
         new[]{Say("3D 뷰어 · HDR 맵 4종","3D viewer · 4 HDR maps"),"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","model-viewer/index.html","model-viewer/viewer.js","model-viewer/effects.js","model-viewer/animated-edges.js","model-viewer/animation.js","model-viewer/environment.js","model-viewer/environments/studio_small_09.hdr","model-viewer/environments/studio_small_03.hdr","model-viewer/environments/venice_sunset.hdr","model-viewer/environments/forest_slope.hdr"}
@@ -120,7 +121,7 @@ sealed class ComponentSettings:UserControl {
     readonly Func<string[]> selection;
     readonly ModernCard rows=new ModernCard();
     readonly CheckBox connect=new CheckBox{Text=ComponentSetup.Say("파일 연결도 함께 설정","Set up file associations too"),Checked=true,AutoSize=true,Margin=new Padding(0,8,0,6),Name="setupFileAssociations"};
-    readonly CheckBox includeInterpolation=new CheckBox{Text=ComponentSetup.Say("프레임 보간 엔진도 함께 설치 (NVIDIA · AMD · Intel, 약 36 MB)","Install frame interpolation engine too (NVIDIA · AMD · Intel, ~36 MB)"),Checked=true,AutoSize=true,Margin=new Padding(0,0,0,10),Name="setupInterpolation"};
+    readonly CheckBox includeInterpolation=new CheckBox{Text=ComponentSetup.Say("프레임 보간 엔진도 함께 설치 (NVIDIA NVOF · AMD · Intel, 약 36 MB)","Install frame interpolation engine too (NVIDIA NVOF · AMD · Intel, ~36 MB)"),Checked=true,AutoSize=true,Margin=new Padding(0,0,0,10),Name="setupInterpolation"};
     readonly WrapLabel selected=ModernUi.Text("",true);
     readonly ModernButton prepare=new ModernButton{Text=ComponentSetup.Say("한 번에 준비하기","Quick setup"),Primary=true,Name="prepareComponents"};
     readonly ModernButton refresh=new ModernButton{Text=ComponentSetup.Say("다시 확인","Check again")};
@@ -154,7 +155,15 @@ sealed class ComponentSettings:UserControl {
         AddRow(".NET Framework",net);
         string web=ComponentSetup.WebViewVersion();AddRow("Microsoft WebView2",String.IsNullOrEmpty(web)?ComponentSetup.Say("3D 보기 · 설치 필요 · 자동 다운로드","3D viewer · Missing · automatic download"):ComponentSetup.Say("3D 보기 · 준비됨 · ","3D viewer · Ready · ")+web);
         AddRow(ComponentSetup.Say("HDR10 · HLG 영상 재생","HDR10 · HLG video playback"),VideoRuntime.Executable!=null?ComponentSetup.Say("준비됨 · HDR 자동 출력 / SDR 톤 매핑","Ready · automatic HDR output / SDR tone mapping"):ComponentSetup.Say("파일 누락 · 한 번에 준비하기로 자동 다운로드","Missing files · download with Quick setup"));
-        AddRow(ComponentSetup.Say("프레임 보간 (NVIDIA · AMD · Intel)","Frame interpolation (NVIDIA · AMD · Intel)"),interpReady?ComponentSetup.Say("준비됨 · Direct3D 11 GPU 광학 흐름 (4K · 120fps · HDR10)","Ready · Direct3D 11 GPU optical flow (4K · 120fps · HDR10)"):ComponentSetup.Say("미설치 · 한 번에 준비하기로 자동 다운로드 (약 36 MB)","Not installed · download with Quick setup (~36 MB)"));
+        bool hasNvof=InterpolationRuntime.HasNvidiaNvof;
+        string interpStatus=interpReady
+            ?(hasNvof
+                ?ComponentSetup.Say("준비됨 · NVIDIA NVOF 하드웨어 가속 감지됨 (4K · 120fps · HDR10)","Ready · NVIDIA NVOF hardware acceleration detected (4K · 120fps · HDR10)")
+                :ComponentSetup.Say("준비됨 · Direct3D 11 GPU 광학 흐름 (4K · 120fps · HDR10)","Ready · Direct3D 11 GPU optical flow (4K · 120fps · HDR10)"))
+            :(hasNvof
+                ?ComponentSetup.Say("미설치 · NVIDIA NVOF 감지됨 · 한 번에 준비하기로 자동 설치 (약 36 MB)","Not installed · NVIDIA NVOF detected · install with Quick setup (~36 MB)")
+                :ComponentSetup.Say("미설치 · 한 번에 준비하기로 자동 다운로드 (약 36 MB)","Not installed · download with Quick setup (~36 MB)"));
+        AddRow(ComponentSetup.Say("프레임 보간 (NVIDIA NVOF · AMD · Intel)","Frame interpolation (NVIDIA NVOF · AMD · Intel)"),interpStatus);
         foreach(var component in ComponentSetup.BundledComponents())AddRow(component[0],ComponentSetup.HasFiles(component.Skip(1).ToArray())?ComponentSetup.Say("배포본에 포함됨 · 설치 불필요","Included with DollView · no installation needed"):ComponentSetup.Say("파일 누락 · ZIP 전체를 압축 해제하세요.","Files missing · extract the entire release ZIP."));
         rows.ResumeLayout(true);RefreshSelection();Ui.Apply(rows);
     }

@@ -28,7 +28,10 @@ $shaders = @(
     @{ Entry = 'CS_FlowRefineLK';  Header = 'cs_lk.h';       Var = 'g_CS_FlowRefineLK' },
     @{ Entry = 'CS_MidpointFlow';  Header = 'cs_mid.h';      Var = 'g_CS_MidpointFlow' },
     @{ Entry = 'CS_MidpointSmooth';Header = 'cs_midsm.h';    Var = 'g_CS_MidpointSmooth' },
-    @{ Entry = 'CS_WarpPlane';     Header = 'cs_warp.h';     Var = 'g_CS_WarpPlane' }
+    @{ Entry = 'CS_WarpPlane';     Header = 'cs_warp.h';     Var = 'g_CS_WarpPlane' },
+    @{ Entry = 'CS_NvofPrepare';   Header = 'cs_nvprep.h';   Var = 'g_CS_NvofPrepare' },
+    @{ Entry = 'CS_SceneCutLuma';  Header = 'cs_nvscene.h';  Var = 'g_CS_SceneCutLuma' },
+    @{ Entry = 'CS_NvofMidpoint';  Header = 'cs_nvmid.h';    Var = 'g_CS_NvofMidpoint' }
 )
 
 Push-Location $build

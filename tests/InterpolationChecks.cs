@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -15,7 +16,7 @@ class InterpolationChecks {
     static Assembly app;
     static Type runtime,ui;
 
-    static object Get(object o,string name){return o.GetType().GetField(name,All).GetValue(o);}
+    static object Get(object o,string name){var f=o.GetType().GetField(name,All);if(f!=null)return f.GetValue(o);var p=o.GetType().GetProperty(name,All);return p.GetValue(o,null);}
     static void Set(object o,string name,object value){o.GetType().GetField(name,All).SetValue(o,value);}
     static object Call(object o,string name,params object[] args){try{return o.GetType().GetMethod(name,All).Invoke(o,args);}catch(TargetInvocationException ex){throw ex.InnerException;}}
     static object CallStatic(Type t,string name,params object[] args){try{var m=t.GetMethods(All).First(x=>x.Name==name&&x.GetParameters().Length==args.Length);return m.Invoke(null,args);}catch(TargetInvocationException ex){throw ex.InnerException;}}
@@ -172,7 +173,10 @@ class InterpolationChecks {
                 },()=>"Auto GPU optical flow reaches ~60 fps | fps="+TryProp(view,"estimated-vf-fps"),20000);
                 string hwJson=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(TryProp(view,"hwdec"));
                 Check(hwJson.Contains("auto-copy"),"auto mode activates hwdec=auto-copy ("+hwJson+")");
-                Check(interpBadge.Visible&&interpBadge.Text=="GPU 60","auto mode GPU 60 badge displayed");
+                Pump(120);
+                int backendAuto=(int)Get(view,"ActiveGpuBackend");
+                string expectedAutoBadge=backendAuto==2?"NVIDIA 60":"GPU 60";
+                Check(interpBadge.Visible&&interpBadge.Text==expectedAutoBadge,"auto mode badge displayed ("+interpBadge.Text+", backend="+backendAuto+")");
                 Check((bool)interpBtn.GetType().GetProperty("Active").GetValue(interpBtn,null)&&(string)interpBtn.GetType().GetProperty("Badge").GetValue(interpBtn,null)=="60","bottom gear icon reflects active 60fps badge");
 
                 // Flip + Interpolation combined
@@ -189,9 +193,10 @@ class InterpolationChecks {
                 Call(view,"SetInterpolationMode","fast");
                 Wait(()=>{
                     var fpsObj=TryProp(view,"estimated-vf-fps");
-                    return fpsObj!=null&&Convert.ToDouble(fpsObj)>=54.0&&interpBadge.Text=="GPU 60";
-                },()=>"Fast GPU optical flow reaches ~60 fps | fps="+TryProp(view,"estimated-vf-fps")+" | pos="+TryProp(view,"time-pos")+" | eof="+TryProp(view,"eof-reached")+" | pause="+TryProp(view,"pause")+" | err="+Get(Get(view,"player"),"LastError"),20000);
-                Check(interpBadge.Visible&&interpBadge.Text=="GPU 60","fast mode badge displayed");
+                    return fpsObj!=null&&Convert.ToDouble(fpsObj)>=54.0&&(interpBadge.Text=="NVIDIA 60"||interpBadge.Text=="GPU 60");
+                },()=>"Fast GPU optical flow reaches ~60 fps | fps="+TryProp(view,"estimated-vf-fps")+" | badge="+interpBadge.Text+" | pos="+TryProp(view,"time-pos")+" | eof="+TryProp(view,"eof-reached")+" | pause="+TryProp(view,"pause")+" | err="+Get(Get(view,"player"),"LastError"),20000);
+                int backendFast=(int)Get(view,"ActiveGpuBackend");
+                Check(interpBadge.Visible&&interpBadge.Text==(backendFast==2?"NVIDIA 60":"GPU 60"),"fast mode badge displayed ("+interpBadge.Text+")");
 
                 // HDR10 + Quality mode (half-pixel FlowFPS) -> 60fps while preserving HDR10 PQ
                 Call(view,"SetInterpolationMode","quality");
@@ -201,7 +206,10 @@ class InterpolationChecks {
                     var fpsObj=TryProp(view,"estimated-vf-fps");
                     return fpsObj!=null&&Convert.ToDouble(fpsObj)>=54.0;
                 },()=>"Quality optical flow reaches ~60 fps on HDR10 | fps="+TryProp(view,"estimated-vf-fps")+" | pos="+TryProp(view,"time-pos")+" | dur="+TryProp(view,"duration")+" | eof="+TryProp(view,"eof-reached")+" | pause="+TryProp(view,"pause")+" | drop="+TryProp(view,"frame-drop-count")+" | vf="+new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(TryProp(view,"vf"))+" | err="+Get(Get(view,"player"),"LastError"),20000);
-                Check(interpBadge.Visible&&interpBadge.Text=="HQ 60","quality mode HQ 60 badge displayed");
+                Pump(120);
+                int backendQuality=(int)Get(view,"ActiveGpuBackend");
+                string expectedQualityBadge=backendQuality==2?"NVIDIA HQ 60":"HQ 60";
+                Check(interpBadge.Visible&&interpBadge.Text==expectedQualityBadge,"quality mode badge displayed ("+interpBadge.Text+", backend="+backendQuality+")");
                 Check(hdrBadge.Visible&&Convert.ToString(Get(view,"sourceColor")).Contains("PQ"),"HDR10 PQ metadata and badge preserved under quality optical flow");
 
                 // Minimum width check with both HDR and interpolation active
@@ -210,9 +218,62 @@ class InterpolationChecks {
                 Check(interpBtn.Visible&&fullBtn.Visible&&fullBtn.Right<=fullBtn.Parent.ClientSize.Width,"bottom gear and fullscreen icons remain visible at minimum width");
                 view.Size=new Size(1050,700);Pump(100);
 
-                // Off restores native pipeline
+                // Comparison slider (Original | Interpolated): popup menu, shared memory, drag, hflip, fullscreen, auto-enable
+                Call(view,"ShowFooterInterpolationMenu");
+                Pump(80);
+                var compareItem=interpPopup.Items.Cast<ToolStripItem>().OfType<ToolStripMenuItem>().FirstOrDefault(it=>it.Name=="videoInterpCompareItem");
+                Check(compareItem!=null&&!compareItem.Checked,"bottom interpolation popup includes compare slider toggle");
+                interpPopup.Close();
+                Pump(40);
+
+                string shmName=(string)Get(view,"CompareShmName");
+                Func<int[]> readShm=()=>{
+                    using(var mmf=MemoryMappedFile.OpenExisting(shmName,MemoryMappedFileRights.Read))
+                    using(var acc=mmf.CreateViewAccessor(0,16,MemoryMappedFileAccess.Read))
+                        return new[]{acc.ReadInt32(0),acc.ReadInt32(4),acc.ReadInt32(8)};
+                };
+
+                Call(view,"SetCompareMode",true);
+                Pump(100);
+                Check((bool)Get(view,"CompareMode")&&(bool)Get(view,"CompareOverlayVisible"),"enabling compare slider activates overlay above video");
+                var shmState=readShm();
+                Check(shmState[0]==1&&shmState[1]==5000&&shmState[2]==0,"compare slider writes enabled=1, split=50%, flip=0 to GPU shared memory");
+
+                Call(view,"SetCompareSplit",0.25f);
+                Pump(80);
+                shmState=readShm();
+                Check(shmState[0]==1&&shmState[1]==2500&&shmState[2]==0,"dragging compare slider updates shared memory split position immediately");
+
+                view.GetType().GetField("flipHorizontal",All).SetValue(view,true);
+                Call(view,"ApplyFlip");
+                Pump(100);
+                shmState=readShm();
+                Check(shmState[0]==1&&shmState[1]==7500&&shmState[2]==1,"horizontal flip mirrors shader split and flip flag so original stays on left");
+                view.GetType().GetField("flipHorizontal",All).SetValue(view,false);
+                Call(view,"ApplyFlip");
+                Pump(100);
+
+                Call(view,"ToggleFullscreen");
+                Pump(140);
+                Check((bool)Get(view,"CompareOverlayVisible"),"compare slider overlay remains visible in fullscreen");
+                Call(view,"ToggleFullscreen");
+                Pump(120);
+
+                // Off disables compare mode and clears shared memory flag
                 Call(view,"SetInterpolationMode","off");
                 Wait(()=>!interpBadge.Visible&&new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(TryProp(view,"hwdec")).Contains("\"auto\""),"turning off restores hwdec=auto and hides badge");
+                shmState=readShm();
+                Check(!(bool)Get(view,"CompareMode")&&!(bool)Get(view,"CompareOverlayVisible")&&shmState[0]==0,"turning interpolation off automatically closes compare slider");
+
+                // Enabling compare mode while off auto-activates GPU interpolation
+                Call(view,"SetCompareMode",true);
+                Wait(()=>((bool)Get(view,"CompareOverlayVisible"))&&readShm()[0]==1,"enabling compare slider while off auto-enables GPU interpolation",15000);
+                Call(view,"SetCompareMode",false);
+                Pump(80);
+                Check(!(bool)Get(view,"CompareMode")&&!(bool)Get(view,"CompareOverlayVisible")&&readShm()[0]==0,"disabling compare slider hides overlay while keeping interpolation active");
+
+                Call(view,"SetInterpolationMode","off");
+                Wait(()=>!interpBadge.Visible,"final off cleanup completes");
                 view.Close();
                 }catch(Exception ex){Console.Error.WriteLine("INNER: "+ex);throw;}
             }

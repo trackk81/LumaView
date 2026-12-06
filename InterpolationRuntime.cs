@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,6 +82,37 @@ static class InterpolationRuntime {
         }
     }
     internal static bool HasGpuFlowPlugin{get{return !String.IsNullOrEmpty(GpuFlowPluginPath);}}
+
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr LoadLibrary(string path);
+    [DllImport("kernel32.dll",CharSet=CharSet.Ansi,SetLastError=true)] static extern IntPtr GetProcAddress(IntPtr module,string proc);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool FreeLibrary(IntPtr module);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ProbeBackendDelegate();
+    static int detectedBackend=-1;
+    // Returns 2 = NVIDIA NVOF hardware OFA available, 1 = Direct3D 11 GPU available, 0 = none/unknown.
+    internal static int DetectedHardwareBackend{
+        get{
+            if(detectedBackend>=0)return detectedBackend;
+            int result=0;
+            try{
+                string dll=GpuFlowPluginPath;
+                if(!String.IsNullOrEmpty(dll)&&File.Exists(dll)){
+                    IntPtr h=LoadLibrary(dll);
+                    if(h!=IntPtr.Zero){
+                        try{
+                            IntPtr p=GetProcAddress(h,"DollView_ProbeGpuBackend");
+                            if(p!=IntPtr.Zero){
+                                var fn=(ProbeBackendDelegate)Marshal.GetDelegateForFunctionPointer(p,typeof(ProbeBackendDelegate));
+                                result=fn();
+                            }
+                        }finally{FreeLibrary(h);}
+                    }
+                }
+            }catch(Exception){}
+            detectedBackend=result;
+            return result;
+        }
+    }
+    internal static bool HasNvidiaNvof{get{return DetectedHardwareBackend==2;}}
 
     internal static readonly string[] Modes={"off","auto","fast","quality","display"};
     internal static readonly string[] Targets={"60","120","2x","display"};
@@ -168,7 +201,7 @@ static class InterpolationRuntime {
         }
     }
 
-    internal static void ConfigureProcessEnvironment(System.Diagnostics.ProcessStartInfo start){
+    internal static void ConfigureProcessEnvironment(System.Diagnostics.ProcessStartInfo start,string compareShmName=null){
         if(start==null||!IsReady)return;
         EnsureScript(CacheRoot);
         start.EnvironmentVariables["VSSCRIPT_PATH"]=VsScriptDll;
@@ -178,6 +211,8 @@ static class InterpolationRuntime {
         string gpuDll=GpuFlowPluginPath;
         if(!String.IsNullOrEmpty(gpuDll))start.EnvironmentVariables["DOLLVIEW_GPUFLOW_DLL"]=gpuDll;
         else start.EnvironmentVariables.Remove("DOLLVIEW_GPUFLOW_DLL");
+        if(!String.IsNullOrEmpty(compareShmName))start.EnvironmentVariables["DOLLVIEW_GPUFLOW_SHM"]=compareShmName;
+        else start.EnvironmentVariables.Remove("DOLLVIEW_GPUFLOW_SHM");
         string existingPath=start.EnvironmentVariables.ContainsKey("PATH")?start.EnvironmentVariables["PATH"]:(Environment.GetEnvironmentVariable("PATH")??"");
         start.EnvironmentVariables["PATH"]=PathPrefix+(String.IsNullOrEmpty(existingPath)?"":";"+existingPath);
     }
@@ -483,5 +518,48 @@ else:
 
     out.set_output()
 ";
+}
+
+// Lock-free 16-byte shared-memory bridge between DollView.exe and DollView.GpuFlow.dll
+// so dragging the comparison slider updates the GPU split boundary live without reloading filters.
+sealed class InterpolationCompareBridge : IDisposable {
+    readonly MemoryMappedFile map;
+    readonly MemoryMappedViewAccessor view;
+    readonly string name;
+    bool disposed;
+    internal string Name{get{return name;}}
+    internal InterpolationCompareBridge(){
+        name="Local\\DollView.GpuFlow.Split."+Guid.NewGuid().ToString("N");
+        map=MemoryMappedFile.CreateNew(name,16,MemoryMappedFileAccess.ReadWrite);
+        view=map.CreateViewAccessor(0,16,MemoryMappedFileAccess.ReadWrite);
+        SetState(false,0.5f,false);
+    }
+    internal void SetState(bool enabled,float splitPos,bool flipSide){
+        if(disposed)return;
+        int milli=Math.Max(0,Math.Min(10000,(int)Math.Round(splitPos*10000f)));
+        view.Write(4,milli);
+        view.Write(8,flipSide?1:0);
+        Thread.MemoryBarrier();
+        view.Write(0,enabled?1:0);
+    }
+    internal int ActiveBackend{
+        get{
+            if(disposed)return 0;
+            Thread.MemoryBarrier();
+            return view.ReadInt32(12);
+        }
+    }
+    internal void ResetBackend(){
+        if(disposed)return;
+        view.Write(12,0);
+        Thread.MemoryBarrier();
+    }
+    public void Dispose(){
+        if(disposed)return;
+        disposed=true;
+        try{view.Write(0,0);}catch(ObjectDisposedException){}
+        view.Dispose();
+        map.Dispose();
+    }
 }
 }

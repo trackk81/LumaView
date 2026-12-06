@@ -318,6 +318,7 @@ partial class Viewer {
             if(chrome==null){
                 chrome=new FullscreenChrome(this,toolbar,null,delegate(Keys key){var message=new Message();return ProcessCmdKey(ref message,key);});
                 chrome.TopInsetChanged+=canvas.SetDetailsTopInset;
+                chrome.SuppressReveal=()=>canvas.IsDraggingCompareDivider;
             }
             chrome.Enable();
         }else{
@@ -333,6 +334,7 @@ partial class Viewer {
         canvas.Focus();
     }
     void ExitImageView(){
+        SetImageCompare(false);
         pendingSteps=0;dialInput.Reset();canvas.Sidebar.Hide();
         SuspendLayout();
         try{

@@ -76,7 +76,17 @@ sealed class GpuCanvas : IDisposable {
         public Rectangle Area, Samples;
         public IntPtr Texture;
     }
+    internal struct OverlaySprite {
+        public Bitmap Bitmap;
+        public RectangleF Bounds;
+    }
+    struct OverlaySlot {
+        public Bitmap Source;
+        public IntPtr Texture;
+    }
     readonly List<Tile> tiles=new List<Tile>();
+    readonly List<Tile> compareTiles=new List<Tile>();
+    readonly OverlaySlot[] compareSlots=new OverlaySlot[6];
     IntPtr factory,target;
     IntPtr backgroundBrush;
     IntPtr detailsTexture,sidebarTexture;
@@ -84,7 +94,7 @@ sealed class GpuCanvas : IDisposable {
     int backgroundCell;
     Color backgroundOne,backgroundTwo;
     Size size;
-    Bitmap source;
+    Bitmap source,compareSource;
     int tileSize;
     CreateBitmap createBitmap;
     CreateBitmapBrush createBitmapBrush;
@@ -125,8 +135,20 @@ sealed class GpuCanvas : IDisposable {
         tiles.Clear();
         source=null;
     }
-    void Upload(Bitmap image,bool opaque){
-        InvalidateImage();
+    public void InvalidateCompareImage(){
+        foreach(var tile in compareTiles)Release(ref tile.Texture);
+        compareTiles.Clear();
+        compareSource=null;
+    }
+    public void ClearCompareSlots(){
+        for(int i=0;i<compareSlots.Length;i++){
+            Release(ref compareSlots[i].Texture);
+            compareSlots[i].Source=null;
+        }
+    }
+    void UploadTiles(Bitmap image,bool opaque,List<Tile> destination){
+        foreach(var existing in destination)Release(ref existing.Texture);
+        destination.Clear();
         var format=opaque?PixelFormat.Format32bppArgb:PixelFormat.Format32bppPArgb;
         for(int y=0;y<image.Height;y+=tileSize)
         for(int x=0;x<image.Width;x+=tileSize){
@@ -142,11 +164,38 @@ sealed class GpuCanvas : IDisposable {
                     var tile=new Tile{Area=area,Samples=samples};
                     int result=createBitmap(target,new SizeU(samples.Width,samples.Height),data.Scan0,(uint)data.Stride,ref properties,out tile.Texture);
                     if(result<0){Release(ref tile.Texture);Check(result);}
-                    tiles.Add(tile);
+                    destination.Add(tile);
                 }finally{pixels.UnlockBits(data);}
             }
         }
+    }
+    void Upload(Bitmap image,bool opaque){
+        UploadTiles(image,opaque,tiles);
         source=image;
+    }
+    void UploadCompare(Bitmap image,bool opaque){
+        UploadTiles(image,opaque,compareTiles);
+        compareSource=image;
+    }
+    void DrawTiles(List<Tile> list,RectangleF bounds,float scale,RectangleF clipBounds,bool opaque){
+        if(clipBounds.Width<=0||clipBounds.Height<=0)return;
+        if(!opaque){
+            var visibleBack=RectangleF.Intersect(bounds,clipBounds);
+            if(visibleBack.Width>0&&visibleBack.Height>0){
+                var backing=new Rect(visibleBack);
+                fillRectangle(target,ref backing,backgroundBrush);
+            }
+        }
+        foreach(var tile in list){
+            var area=Project(tile.Area,bounds,scale);
+            var clipped=RectangleF.Intersect(area,clipBounds);
+            if(clipped.Width<=0||clipped.Height<=0)continue;
+            var clip=new Rect(clipped);
+            var destination=new Rect(Project(tile.Samples,bounds,scale));
+            push(target,ref clip,1);
+            draw(target,tile.Texture,ref destination,1,scale>=4?0:1,IntPtr.Zero);
+            pop(target);
+        }
     }
     void PrepareBackground(int cell,Color first,Color second){
         if(backgroundBrush!=IntPtr.Zero&&cell==backgroundCell&&first==backgroundOne&&second==backgroundTwo)return;
@@ -183,7 +232,10 @@ sealed class GpuCanvas : IDisposable {
     }
     public bool Render(IntPtr window,Size viewport,Bitmap image,RectangleF bounds,float scale,Color background,
         bool opaque,int checkerSize,Color first,Color second,Bitmap details,Point detailsLocation,
-        Bitmap sidebar,Point sidebarLocation,float sidebarOpacity){
+        Bitmap sidebar,Point sidebarLocation,float sidebarOpacity,
+        bool compareMode=false,float compareDividerX=0f,
+        Bitmap compareImage=null,RectangleF compareBounds=default(RectangleF),float compareScale=1f,bool compareOpaque=true,
+        OverlaySprite[] compareOverlays=null,RectangleF compareLineTop=default(RectangleF),RectangleF compareLineBottom=default(RectangleF)){
         if(target==IntPtr.Zero)Open(window,viewport);
         if(viewport!=size){
             var dimensions=new SizeU(viewport.Width,viewport.Height);
@@ -191,25 +243,60 @@ sealed class GpuCanvas : IDisposable {
             size=viewport;
         }
         if(!ReferenceEquals(source,image))Upload(image,opaque);
-        if(!opaque)PrepareBackground(checkerSize,first,second);
+        bool needChecker=!opaque||(compareMode&&compareImage!=null&&!compareOpaque);
+        if(needChecker)PrepareBackground(checkerSize,first,second);
+        if(compareMode&&compareImage!=null){
+            if(!ReferenceEquals(compareSource,compareImage))UploadCompare(compareImage,compareOpaque);
+        }else if(compareTiles.Count>0||compareSource!=null){
+            InvalidateCompareImage();
+        }
+        if(compareMode&&compareOverlays!=null){
+            for(int i=0;i<compareSlots.Length;i++){
+                Bitmap bmp=i<compareOverlays.Length?compareOverlays[i].Bitmap:null;
+                PrepareOverlay(bmp,ref compareSlots[i].Source,ref compareSlots[i].Texture);
+            }
+        }else{
+            ClearCompareSlots();
+        }
         PrepareOverlay(details,ref detailsSource,ref detailsTexture);
         PrepareOverlay(sidebar,ref sidebarSource,ref sidebarTexture);
         var screen=new RectangleF(PointF.Empty,viewport);
         begin(target);
         var color=new Rgba(background);
         clear(target,ref color);
-        if(!opaque){
-            var backing=new Rect(bounds);
-            fillRectangle(target,ref backing,backgroundBrush);
-        }
-        foreach(var tile in tiles){
-            var area=Project(tile.Area,bounds,scale);
-            if(!area.IntersectsWith(screen))continue;
-            var clip=new Rect(area);
-            var destination=new Rect(Project(tile.Samples,bounds,scale));
-            push(target,ref clip,1);
-            draw(target,tile.Texture,ref destination,1,scale>=4?0:1,IntPtr.Zero);
-            pop(target);
+        if(!compareMode){
+            DrawTiles(tiles,bounds,scale,screen,opaque);
+        }else{
+            float splitX=Math.Max(0f,Math.Min(viewport.Width,compareDividerX));
+            DrawTiles(tiles,bounds,scale,new RectangleF(0f,0f,splitX,viewport.Height),opaque);
+            if(compareImage!=null&&compareTiles.Count>0){
+                DrawTiles(compareTiles,compareBounds,compareScale,new RectangleF(splitX,0f,Math.Max(0f,viewport.Width-splitX),viewport.Height),compareOpaque);
+            }
+            if(compareOverlays!=null){
+                // Slot 5: empty drop zone card (behind divider/knob if near edge)
+                if(compareSlots.Length>5&&compareSlots[5].Texture!=IntPtr.Zero&&compareOverlays.Length>5&&compareOverlays[5].Bounds.Width>0){
+                    var dest=new Rect(compareOverlays[5].Bounds);
+                    draw(target,compareSlots[5].Texture,ref dest,1,0,IntPtr.Zero);
+                }
+                // Slot 0: vertical divider line (top & bottom segments)
+                if(compareSlots[0].Texture!=IntPtr.Zero){
+                    if(compareLineTop.Width>0&&compareLineTop.Height>0){
+                        var dest=new Rect(compareLineTop);
+                        draw(target,compareSlots[0].Texture,ref dest,1,0,IntPtr.Zero);
+                    }
+                    if(compareLineBottom.Width>0&&compareLineBottom.Height>0){
+                        var dest=new Rect(compareLineBottom);
+                        draw(target,compareSlots[0].Texture,ref dest,1,0,IntPtr.Zero);
+                    }
+                }
+                // Slots 1..4: knob, left pill, right pill, close button
+                for(int i=1;i<=4&&i<compareOverlays.Length;i++){
+                    if(compareSlots[i].Texture!=IntPtr.Zero&&compareOverlays[i].Bounds.Width>0&&compareOverlays[i].Bounds.Height>0){
+                        var dest=new Rect(compareOverlays[i].Bounds);
+                        draw(target,compareSlots[i].Texture,ref dest,1,0,IntPtr.Zero);
+                    }
+                }
+            }
         }
         if(detailsTexture!=IntPtr.Zero){
             var dest=new Rect(new Rectangle(detailsLocation,details.Size));
@@ -226,6 +313,8 @@ sealed class GpuCanvas : IDisposable {
     }
     public void Dispose(){
         InvalidateImage();
+        InvalidateCompareImage();
+        ClearCompareSlots();
         Release(ref detailsTexture);
         detailsSource=null;
         Release(ref sidebarTexture);

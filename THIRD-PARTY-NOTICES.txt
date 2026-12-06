@@ -57,9 +57,15 @@ FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/tree/cd4e96eb3
 Codec source downloads, build guides, and checksums for DollView 0.2.30:
 https://github.com/trackk81/LumaView/releases/tag/v0.2.30
 
-DollView.GpuFlow.dll is an original Direct3D 11 HLSL compute shader plugin
-(source in gpu-flow/) compiled against the public VapourSynth4.h plugin API
-header (LGPL-2.1): https://github.com/vapoursynth/vapoursynth
+DollView.GpuFlow.dll is an original hybrid NVIDIA NVOF + Direct3D 11 HLSL
+compute shader plugin (source in gpu-flow/) compiled against:
+- VapourSynth4.h public API header (LGPL-2.1): https://github.com/vapoursynth/vapoursynth
+- NVIDIA Optical Flow SDK 5.0 interface headers (nvOpticalFlowCommon.h,
+  nvOpticalFlowD3D11.h — MIT License, Copyright (c) 2018-2023 NVIDIA Corporation)
+It dynamically loads the system NVIDIA Optical Flow driver (nvofapi64.dll) when
+available on supported NVIDIA GPUs and seamlessly falls back to Direct3D 11
+compute shaders on AMD, Intel, and other GPUs. No proprietary driver binaries
+are redistributed.
 
 Optional on-demand frame interpolation runtime (downloaded by the user in Settings,
 not bundled in the release archive; every file is pinned by SHA-256):

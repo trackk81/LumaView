@@ -1,2 +1,3 @@
 EXPORTS
     VapourSynthPluginInit2
+    DollView_ProbeGpuBackend

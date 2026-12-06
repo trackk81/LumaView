@@ -205,6 +205,49 @@ static void Layout(){
    settings.Close();
   }
  }
+ ImageCompare();
+}
+static void ImageCompare(){
+ string dir=Path.Combine(Path.GetTempPath(),"DollView-cmp-"+Guid.NewGuid().ToString("N"));
+ Directory.CreateDirectory(dir);
+ try{
+  string leftPath=Path.Combine(dir,"left_a.png");
+  string rightPath=Path.Combine(dir,"right_b.png");
+  using(var b=new System.Drawing.Bitmap(320,200)){using(var g=System.Drawing.Graphics.FromImage(b))g.Clear(System.Drawing.Color.Coral);b.Save(leftPath,System.Drawing.Imaging.ImageFormat.Png);}
+  using(var b=new System.Drawing.Bitmap(320,200)){using(var g=System.Drawing.Graphics.FromImage(b))g.Clear(System.Drawing.Color.RoyalBlue);b.Save(rightPath,System.Drawing.Imaging.ImageFormat.Png);}
+  using(var form=(Form)Activator.CreateInstance(app.GetType("LumaView.Viewer"),new object[]{leftPath})){
+   form.Show();
+   var flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+   var canvas=(Control)form.GetType().GetField("canvas",flags).GetValue(form);
+   var btn=(ToolStripButton)form.GetType().GetField("imageCompareButton",flags).GetValue(form);
+   var info=(ToolStripStatusLabel)form.GetType().GetField("info",flags).GetValue(form);
+   for(int n=0;n<120;n++){Application.DoEvents();if(canvas.GetType().GetProperty("Image",flags).GetValue(canvas,null)!=null&&(bool)form.GetType().GetField("full",flags).GetValue(form))break;System.Threading.Thread.Sleep(25);}
+   Check(btn!=null&&btn.Enabled&&!btn.Checked,"image compare toolbar button present and initially inactive");
+   btn.PerformClick();Application.DoEvents();
+   Check((bool)canvas.GetType().GetProperty("CompareMode",flags).GetValue(canvas,null)&&btn.Checked,"clicking image compare button activates compare mode");
+   Check(canvas.GetType().GetProperty("CompareImage",flags).GetValue(canvas,null)==null,"compare mode starts with blank right drop area");
+   var task=(System.Threading.Tasks.Task)form.GetType().GetMethod("LoadCompareImageAsync",flags).Invoke(form,new object[]{rightPath});
+   for(int n=0;n<120&&!task.IsCompleted;n++){Application.DoEvents();System.Threading.Thread.Sleep(20);}
+   Check(task.IsCompleted&&!task.IsFaulted,"compare image loads asynchronously without error");
+   Check(canvas.GetType().GetProperty("CompareImage",flags).GetValue(canvas,null)!=null,"compare image attached to right half");
+   Check(info.Text.Contains("left_a.png")&&info.Text.Contains("right_b.png"),"status bar displays both compared image names");
+   using(var render=new System.Drawing.Bitmap(Math.Max(1,canvas.Width),Math.Max(1,canvas.Height))){
+    canvas.DrawToBitmap(render,new System.Drawing.Rectangle(0,0,render.Width,render.Height));
+    int divX=(int)Math.Round((float)canvas.GetType().GetMethod("CompareDividerX",flags).Invoke(canvas,null));
+    int y=Math.Max(60,Math.Min(render.Height-40,render.Height*3/4));
+    var pL=render.GetPixel(Math.Max(10,divX-80),y);
+    var pR=render.GetPixel(Math.Min(render.Width-10,divX+80),y);
+    Check(pL.R>200&&pL.B<120,"viewer compare renders primary image on left of slider");
+    Check(pR.B>180&&pR.R<120,"viewer compare renders dropped image on right of slider");
+   }
+   btn.PerformClick();Application.DoEvents();
+   Check(!(bool)canvas.GetType().GetProperty("CompareMode",flags).GetValue(canvas,null)&&!btn.Checked,"clicking compare button again exits compare mode");
+   Check(canvas.GetType().GetProperty("CompareImage",flags).GetValue(canvas,null)==null,"exiting compare mode releases compare image");
+   form.Close();
+  }
+  using(var fs1=new FileStream(leftPath,FileMode.Open,FileAccess.Read,FileShare.None))Check(fs1.Length>0,"left compare image unlocked");
+  using(var fs2=new FileStream(rightPath,FileMode.Open,FileAccess.Read,FileShare.None))Check(fs2.Length>0,"right compare image unlocked");
+ }finally{try{Directory.Delete(dir,true);}catch{}}
 }
 [STAThread]static int Main(string[] args){try{app=Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"DollView.exe"));Application.EnableVisualStyles();Associations();Updater();Components();FbxTextures();AnimatedGif();if(!args.Contains("--no-ui"))Layout();Console.WriteLine("PASS release registration, updater, component setup and UI checks.");return 0;}catch(Exception e){Console.WriteLine(e);return 1;}}
 }

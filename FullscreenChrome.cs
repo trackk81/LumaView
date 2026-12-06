@@ -50,10 +50,16 @@ sealed class FullscreenChrome : IDisposable {
     DateTime topUntil,bottomUntil;
     bool enabled,disposed;
     internal event Action<int> TopInsetChanged;
+    internal event Action<int> BottomInsetChanged;
     internal Func<bool> BottomPopupOpen;
+    internal Func<bool> SuppressReveal;
     void ReportTopInset(){
         var handler=TopInsetChanged;
         if(handler!=null)handler(top.Visible?top.Height:0);
+    }
+    void ReportBottomInset(){
+        var handler=BottomInsetChanged;
+        if(handler!=null)handler(bottom.Visible?bottom.Height:0);
     }
     public FullscreenChrome(Form owner,ToolStrip toolbar,Control footer,Func<Keys,bool> shortcut){
         this.owner=owner;this.toolbar=toolbar;this.footer=footer;
@@ -68,6 +74,8 @@ sealed class FullscreenChrome : IDisposable {
         top.SizeChanged+=delegate{close.Location=new Point(top.ClientSize.Width-close.Width,0);versionLabel.Width=Math.Max(1,top.ClientSize.Width-close.Width-24);};
         top.VisibleChanged+=delegate{ReportTopInset();};
         top.SizeChanged+=delegate{ReportTopInset();};
+        bottom.VisibleChanged+=delegate{ReportBottomInset();};
+        bottom.SizeChanged+=delegate{ReportBottomInset();};
         close.Click+=delegate{
             var media=owner as MediaViewerForm;
             if(media!=null)media.ExitApplication();
@@ -114,8 +122,9 @@ sealed class FullscreenChrome : IDisposable {
         bool inOwner=area.Contains(mouse);
         // Reveal over the actual controls, rather than a hard-to-find 22px strip.
         // A small margin keeps the bar stable at its lower/upper edge.
-        bool overTop=inOwner&&mouse.Y<topBounds.Bottom+(top.Visible?12:0);
-        bool overBottom=inOwner&&mouse.Y>=bottomBounds.Top-(bottom.Visible?12:0);
+        bool suppress=SuppressReveal!=null&&SuppressReveal();
+        bool overTop=!suppress&&inOwner&&mouse.Y<topBounds.Bottom+(top.Visible?12:0);
+        bool overBottom=!suppress&&inOwner&&mouse.Y>=bottomBounds.Top-(bottom.Visible?12:0);
         bool interacting=Control.MouseButtons!=MouseButtons.None||DropDownOpen()||popupOpen;
         if(overTop||(top.ContainsFocus&&interacting)||EditorFocused(top))topUntil=now.AddSeconds(2.2);
         if(overBottom||popupOpen||(bottom.ContainsFocus&&interacting)||EditorFocused(bottom))bottomUntil=now.AddSeconds(2.2);

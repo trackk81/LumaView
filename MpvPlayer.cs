@@ -30,7 +30,7 @@ sealed class MpvPlayer : IDisposable {
     public string LastError="";
     public bool InterpolationEnvironmentActive{get;private set;}
     public MpvPlayer(Control control){owner=control;}
-    public async Task Start(IntPtr window){
+    public async Task Start(IntPtr window,string compareShmName=null){
         string executable=VideoRuntime.Executable;
         if(executable==null)throw new FileNotFoundException(ComponentSetup.Say("영상 재생 파일이 없습니다. 설정 → 구성 요소 → 한 번에 준비하기를 눌러주세요.","Video runtime is missing. Open Settings → Components → Quick setup."));
         string name="LumaView-"+Guid.NewGuid().ToString("N");
@@ -38,7 +38,7 @@ sealed class MpvPlayer : IDisposable {
         bool startCopyHwdec=vsReady&&InterpolationRuntime.UsesVapourSynth(Ui.InterpolationMode);
         var start=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(executable),
             Arguments="--no-config --load-scripts=no --terminal=no --idle=yes --force-window=yes --keep-open=yes --pause=yes --osc=no --osd-level=0 --input-default-bindings=no --input-vo-keyboard=no --input-cursor-passthrough=yes --input-builtin-drag-and-drop=no --audio-display=no --hwdec="+(startCopyHwdec?"auto-copy":"auto")+" --vo=gpu-next --gpu-api=d3d11 --target-colorspace-hint=auto --target-colorspace-hint-mode=target --d3d11-output-format=auto --d3d11-output-csp=auto --tone-mapping=bt.2390 --hdr-compute-peak=auto --hr-seek=yes --hr-seek-framedrop=no --volume="+Ui.VideoVolume+" --mute="+(Ui.VideoMuted?"yes":"no")+" --wid="+unchecked((uint)window.ToInt64())+" --input-ipc-server="+name};
-        if(vsReady)InterpolationRuntime.ConfigureProcessEnvironment(start);
+        if(vsReady)InterpolationRuntime.ConfigureProcessEnvironment(start,compareShmName);
         InterpolationEnvironmentActive=vsReady;
         process=new Process{StartInfo=start,EnableRaisingEvents=true};
         process.Exited+=delegate{if(!disposed)Fault("영상 재생 엔진이 종료되었습니다. 영상을 다시 열어주세요.");};
@@ -48,7 +48,7 @@ sealed class MpvPlayer : IDisposable {
         if(disposed)throw new ObjectDisposedException("MpvPlayer");
         writer=new StreamWriter(pipe,new UTF8Encoding(false),4096,true){AutoFlush=true};
         ReadLoop();
-        string[] properties={"time-pos","duration","pause","eof-reached","seeking","video-codec","container-fps","estimated-vf-fps","frame-drop-count","video-params","hwdec-current","paused-for-cache","dropped-files","volume","mute","video-target-params"};
+        string[] properties={"time-pos","duration","pause","eof-reached","seeking","video-codec","container-fps","estimated-vf-fps","frame-drop-count","video-params","hwdec-current","paused-for-cache","dropped-files","volume","mute","video-target-params","osd-dimensions"};
         for(int i=0;i<properties.Length;i++)await Command("observe_property",i+1,properties[i]);
         await Command("request_log_messages","warn");
     }

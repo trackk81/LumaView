@@ -21,8 +21,8 @@ cbuffer FlowParams : register(b0) {
 
     float scaleUpY;        // dstH / srcH (or midH for CS_WarpPlane)
     int   hasChroma;       // 1 if U/V planes present
-    float pad1;
-    float pad2;
+    float splitX;          // < 0.0 = disabled, [0.0..1.0] = normalized compare split X
+    int   splitFlip;       // 0 = original left (normX < splitX), 1 = original right (normX >= splitX, for hflip)
 };
 
 SamplerState LinearClamp : register(s0);
@@ -41,6 +41,12 @@ Texture2D<float2> TexMidUV1  : register(t5);
 Texture2D<float4> TexMidFlow : register(t2);
 Texture2D<float>  TexGuide0  : register(t3);
 Texture2D<float>  TexGuide1  : register(t5);
+Texture2D<int2>   TexNvofFwd : register(t0);
+Texture2D<int2>   TexNvofBwd : register(t1);
+Texture2D<float2> TexNvofUV0 : register(t2);
+Texture2D<float2> TexNvofUV1 : register(t3);
+Texture2D<float>  TexNvofLuma0   : register(t4);
+Texture2D<float>  TexNvofLuma1   : register(t5);
 Buffer<float>     BufScene   : register(t4);
 
 RWTexture2D<float>       OutLuma  : register(u0);
@@ -479,8 +485,8 @@ void CS_MidpointFlow(uint3 tid : SV_DispatchThreadID) {
 
     // Trust warp fully whenever optical flow clearly beats static blend (eliminates edge double-ghosting!).
     // Only fall back to static blend when optical flow fails to improve over static OR color mismatch is catastrophic.
-    float motionGain = (e0 - bestE) / max(e0, 0.006);
-    float gainTrust  = smoothstep(-0.04, 0.14, motionGain);
+    float motionGain = (e0 - bestE) / max(e0, 0.012);
+    float gainTrust  = smoothstep(-0.08, 0.20, motionGain);
     float catFail    = smoothstep(0.14, 0.30, bestC) * smoothstep(2.5, 6.0, fbErrPix);
     float warpTrust  = gainTrust * (1.0 - catFail);
 
@@ -575,7 +581,7 @@ float SampleCatmullRom5(Texture2D<float> tex, float2 uv, float2 texSize, float2 
 }
 
 // Joint Bilateral 4-Tap Edge-Aware Upsampling of MidFlow from pyramid level 0 -> full 4K!
-// Prevents foreground flow from bleeding across sharp 4K silhouettes (kills jelly/halo rings!).
+// Uses hardware GatherRed (2 ops instead of 8) and rational edge weights (zero exp()) for high 4K throughput.
 float4 SampleMidFlowJointBilateral(float2 uv, float rawLumaNorm) {
     float2 midSize = float2(scaleUpX, scaleUpY);
     int2 midMax = int2(int(scaleUpX) - 1, int(scaleUpY) - 1);
@@ -593,17 +599,20 @@ float4 SampleMidFlowJointBilateral(float2 uv, float rawLumaNorm) {
     float4 m01 = TexMidFlow.Load(int3(q01, 0));
     float4 m11 = TexMidFlow.Load(int3(q11, 0));
 
-    float L00 = 0.5 * (TexGuide0.Load(int3(q00, 0)) + TexGuide1.Load(int3(q00, 0)));
-    float L10 = 0.5 * (TexGuide0.Load(int3(q10, 0)) + TexGuide1.Load(int3(q10, 0)));
-    float L01 = 0.5 * (TexGuide0.Load(int3(q01, 0)) + TexGuide1.Load(int3(q01, 0)));
-    float L11 = 0.5 * (TexGuide0.Load(int3(q11, 0)) + TexGuide1.Load(int3(q11, 0)));
+    // GatherRed returns (01, 11, 10, 00) in (x, y, z, w) around (p0 + 1.0) / midSize
+    float2 gUv = (float2(p0) + 1.0) / midSize;
+    float4 g0 = TexGuide0.GatherRed(LinearClamp, gUv);
+    float4 g1 = TexGuide1.GatherRed(LinearClamp, gUv);
+    float4 L = 0.5 * (g0 + g1); // (01, 11, 10, 00)
 
-    float w00 = (1.0 - f.x) * (1.0 - f.y) * exp(-abs(L00 - rawLumaNorm) * 20.0) + 1e-5;
-    float w10 = (      f.x) * (1.0 - f.y) * exp(-abs(L10 - rawLumaNorm) * 20.0) + 1e-5;
-    float w01 = (1.0 - f.x) * (      f.y) * exp(-abs(L01 - rawLumaNorm) * 20.0) + 1e-5;
-    float w11 = (      f.x) * (      f.y) * exp(-abs(L11 - rawLumaNorm) * 20.0) + 1e-5;
+    float4 dL = abs(L - rawLumaNorm);
+    float4 eW = rcp(1.0 + dL * dL * 240.0 + dL * 14.0);
+    float w00 = (1.0 - f.x) * (1.0 - f.y) * eW.w + 1e-5;
+    float w10 = (      f.x) * (1.0 - f.y) * eW.z + 1e-5;
+    float w01 = (1.0 - f.x) * (      f.y) * eW.x + 1e-5;
+    float w11 = (      f.x) * (      f.y) * eW.y + 1e-5;
 
-    return (m00 * w00 + m10 * w10 + m01 * w01 + m11 * w11) / (w00 + w10 + w01 + w11);
+    return (m00 * w00 + m10 * w10 + m01 * w01 + m11 * w11) * rcp(w00 + w10 + w01 + w11);
 }
 
 // 10. Full-resolution Edge-Aware Motion-Compensated Plane Warp
@@ -612,6 +621,14 @@ void CS_WarpPlane(uint3 tid : SV_DispatchThreadID) {
     if (tid.x >= dstW || tid.y >= dstH) return;
 
     float raw0 = TexScalar0.Load(int3(tid.xy, 0));
+    if (splitX >= 0.0) {
+        float normX = (float(tid.x) + 0.5) * invDstW;
+        bool isOrig = (splitFlip == 0) ? (normX < splitX) : (normX >= splitX);
+        if (isOrig) {
+            OutPlane[tid.xy] = clamp(raw0, 0.0, maxValNorm);
+            return;
+        }
+    }
     float raw1 = TexScalar1.Load(int3(tid.xy, 0));
 
     float sceneMetric = BufScene[0];
@@ -655,7 +672,9 @@ void CS_WarpPlane(uint3 tid : SV_DispatchThreadID) {
     bool in1 = all(uv1 >= 0.0) && all(uv1 <= 1.0);
 
     float s0, s1;
-    if (qualityLevel >= 1 && srcW != 0) {
+    // Fast/Auto use crisp 1-tap hardware bilinear warp (paired with Joint Bilateral flow upsampling on Auto)
+    // to cut 4K memory bandwidth by ~50%; Quality uses 5-tap anti-ringing Catmull-Rom on luma.
+    if (qualityLevel >= 2 && srcW != 0) {
         float2 dstSize = float2(dstW, dstH);
         s0 = SampleCatmullRom5(TexScalar0, uv0, dstSize, invDst);
         s1 = SampleCatmullRom5(TexScalar1, uv1, dstSize, invDst);
@@ -682,4 +701,179 @@ void CS_WarpPlane(uint3 tid : SV_DispatchThreadID) {
 
     float outVal = lerp(staticBlend, warped, trust);
     OutPlane[tid.xy] = clamp(outVal, 0.0, maxValNorm);
+}
+
+// 11. NVOF input preparation: anti-aliased 4-tap downsample from full-res 8/10-bit Y -> 8-bit R8_UNORM
+// When hasChroma != 0 (guide pass), also writes normalized UV chroma into OutUV (R8G8_UNORM) for color-aware NVOF matching!
+[numthreads(16, 16, 1)]
+void CS_NvofPrepare(uint3 tid : SV_DispatchThreadID) {
+    if (tid.x >= dstW || tid.y >= dstH) return;
+    float2 uv = (float2(tid.xy) + 0.5) * float2(invDstW, invDstH);
+    float2 o = float2(invDstW, invDstH) * 0.25;
+    float y = 0.25 * (
+        TexScalar0.SampleLevel(LinearClamp, uv + float2(-o.x, -o.y), 0) +
+        TexScalar0.SampleLevel(LinearClamp, uv + float2( o.x, -o.y), 0) +
+        TexScalar0.SampleLevel(LinearClamp, uv + float2(-o.x,  o.y), 0) +
+        TexScalar0.SampleLevel(LinearClamp, uv + float2( o.x,  o.y), 0)
+    );
+    OutPlane[tid.xy] = saturate(y * valueScale);
+    if (hasChroma != 0) {
+        float u = TexScalar1.SampleLevel(LinearClamp, uv, 0);
+        float v = TexScalar2.SampleLevel(LinearClamp, uv, 0);
+        OutUV[tid.xy] = saturate(float2(u, v) * valueScale);
+    }
+}
+
+// 12. Lightweight scene-cut + duplicate-frame metric directly on luma guide texture (1 threadgroup, 0 CPU sync)
+groupshared float gsNvofScene[256];
+
+[numthreads(16, 16, 1)]
+void CS_SceneCutLuma(uint3 gtid : SV_GroupThreadID, uint gidx : SV_GroupIndex) {
+    float2 uv = (float2(gtid.xy) + 0.5) * (1.0 / 16.0);
+    float l0 = TexScalar0.SampleLevel(LinearClamp, uv, 0);
+    float l1 = TexScalar1.SampleLevel(LinearClamp, uv, 0);
+    gsNvofScene[gidx] = abs(l0 - l1);
+    GroupMemoryBarrierWithGroupSync();
+    for (uint s = 128; s > 0; s >>= 1) {
+        if (gidx < s) gsNvofScene[gidx] += gsNvofScene[gidx + s];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (gidx == 0) {
+        OutScene[0] = gsNvofScene[0] / 256.0;
+    }
+}
+
+// 13. Convert NVIDIA hardware OFA S10.5 bidirectional flow -> YUV-aware anti-halo midpoint flow (vx, vy, w1, trust)
+float2 SampleNvofUv(Texture2D<int2> flowTex, float2 uv, int2 maxCoord, float2 flowScale) {
+    float2 fc = uv * float2(dstW, dstH) - 0.5;
+    int2 p0 = int2(floor(fc));
+    float2 f = saturate(fc - float2(p0));
+    int2 q00 = clamp(p0 + int2(0, 0), int2(0, 0), maxCoord);
+    int2 q10 = clamp(p0 + int2(1, 0), int2(0, 0), maxCoord);
+    int2 q01 = clamp(p0 + int2(0, 1), int2(0, 0), maxCoord);
+    int2 q11 = clamp(p0 + int2(1, 1), int2(0, 0), maxCoord);
+    float2 v00 = float2(flowTex.Load(int3(q00, 0)));
+    float2 v10 = float2(flowTex.Load(int3(q10, 0)));
+    float2 v01 = float2(flowTex.Load(int3(q01, 0)));
+    float2 v11 = float2(flowTex.Load(int3(q11, 0)));
+    float2 v = lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y);
+    return v * flowScale;
+}
+
+float NvofYuvPatchErr(float2 uv, float2 vUv, float2 invGrid, out float colorErr) {
+    static const float2 kOff[5] = {
+        float2( 0.0,  0.0),
+        float2(-1.0,  0.0), float2( 1.0,  0.0),
+        float2( 0.0, -1.0), float2( 0.0,  1.0)
+    };
+    static const float kW[5] = { 2.0, 1.0, 1.0, 1.0, 1.0 };
+
+    float t = fracT;
+    float cErr = 0.0;
+    [unroll]
+    for (int i = 0; i < 5; ++i) {
+        float2 o = kOff[i] * invGrid;
+        float2 uv0 = saturate(uv + o - t * vUv);
+        float2 uv1 = saturate(uv + o + (1.0 - t) * vUv);
+        float dL = abs(TexNvofLuma0.SampleLevel(LinearClamp, uv0, 0) -
+                       TexNvofLuma1.SampleLevel(LinearClamp, uv1, 0));
+        float ce = dL;
+        if (hasChroma != 0) {
+            float2 dUV = abs(TexNvofUV0.SampleLevel(LinearClamp, uv0, 0) -
+                             TexNvofUV1.SampleLevel(LinearClamp, uv1, 0));
+            ce += (dUV.x + dUV.y) * 1.1;
+        }
+        cErr += kW[i] * ce;
+    }
+    colorErr = cErr * (1.0 / 6.0);
+    float err = colorErr;
+    float2 uv0c = uv - t * vUv;
+    float2 uv1c = uv + (1.0 - t) * vUv;
+    if (any(uv0c < 0.0) || any(uv0c > 1.0) || any(uv1c < 0.0) || any(uv1c > 1.0)) err += 0.12;
+    return err;
+}
+
+[numthreads(16, 16, 1)]
+void CS_NvofMidpoint(uint3 tid : SV_DispatchThreadID) {
+    if (tid.x >= dstW || tid.y >= dstH) return;
+    int2 p = int2(tid.xy);
+    int2 mx = int2(dstW - 1, dstH - 1);
+    float2 invGrid = float2(invDstW, invDstH);
+    float2 uv = (float2(p) + 0.5) * invGrid;
+    float t = fracT;
+    // NVOF S10.5 vectors are in units of 1/32 NVOF input pixels -> convert to normalized UV displacement
+    float2 flowScale = float2(invSrcW / 32.0, invSrcH / 32.0);
+
+    float2 f01 = float2(TexNvofFwd.Load(int3(p, 0))) * flowScale;
+    float2 f10 = float2(TexNvofBwd.Load(int3(p, 0))) * flowScale;
+
+    // Correctly signed advected midpoint candidates (f10 points s1->s0 = -v, so uv - (1-t)*f10 = uv + (1-t)*v!)
+    float2 c0   = float2(0.0, 0.0);
+    float2 cSym = 0.5 * (f01 - f10);
+    float2 cFwd = f01;
+    float2 cBwd = -f10;
+    float2 cP01 = SampleNvofUv(TexNvofFwd, saturate(uv - t * f01), mx, flowScale);
+    float2 cP10 = -SampleNvofUv(TexNvofBwd, saturate(uv - (1.0 - t) * f10), mx, flowScale);
+
+    // Spatial 2-cell neighbor candidates kill blocky NVOF silhouette bleed around small fast moving objects!
+    float2 cL = float2(TexNvofFwd.Load(int3(clamp(p + int2(-2, 0), int2(0, 0), mx), 0))) * flowScale;
+    float2 cR = float2(TexNvofFwd.Load(int3(clamp(p + int2( 2, 0), int2(0, 0), mx), 0))) * flowScale;
+    float2 cU = float2(TexNvofFwd.Load(int3(clamp(p + int2( 0,-2), int2(0, 0), mx), 0))) * flowScale;
+    float2 cD = float2(TexNvofFwd.Load(int3(clamp(p + int2( 0, 2), int2(0, 0), mx), 0))) * flowScale;
+
+    float l0, lSym, lFwd, lBwd, lP01, lP10, lTmp;
+    float e0   = NvofYuvPatchErr(uv, c0,   invGrid, l0);
+    float eSym = NvofYuvPatchErr(uv, cSym, invGrid, lSym);
+    float eFwd = NvofYuvPatchErr(uv, cFwd, invGrid, lFwd);
+    float eBwd = NvofYuvPatchErr(uv, cBwd, invGrid, lBwd);
+    float eP01 = NvofYuvPatchErr(uv, cP01, invGrid, lP01);
+    float eP10 = NvofYuvPatchErr(uv, cP10, invGrid, lP10);
+
+    float2 bestV = cSym;
+    float bestE = eSym;
+    float bestC = lSym;
+
+    if (eFwd + 0.0015 < bestE) { bestE = eFwd + 0.0015; bestV = cFwd; bestC = lFwd; }
+    if (eBwd + 0.0015 < bestE) { bestE = eBwd + 0.0015; bestV = cBwd; bestC = lBwd; }
+    if (eP01 + 0.0020 < bestE) { bestE = eP01 + 0.0020; bestV = cP01; bestC = lP01; }
+    if (eP10 + 0.0020 < bestE) { bestE = eP10 + 0.0020; bestV = cP10; bestC = lP10; }
+
+    float eL = NvofYuvPatchErr(uv, cL, invGrid, lTmp);
+    if (eL + 0.0040 < bestE) { bestE = eL + 0.0040; bestV = cL; bestC = lTmp; }
+    float eR = NvofYuvPatchErr(uv, cR, invGrid, lTmp);
+    if (eR + 0.0040 < bestE) { bestE = eR + 0.0040; bestV = cR; bestC = lTmp; }
+    float eU = NvofYuvPatchErr(uv, cU, invGrid, lTmp);
+    if (eU + 0.0040 < bestE) { bestE = eU + 0.0040; bestV = cU; bestC = lTmp; }
+    float eD = NvofYuvPatchErr(uv, cD, invGrid, lTmp);
+    if (eD + 0.0040 < bestE) { bestE = eD + 0.0040; bestV = cD; bestC = lTmp; }
+
+    // True forward-backward consistency check at the warped endpoints (in flow-grid pixels!)
+    float2 chkFwd = SampleNvofUv(TexNvofFwd, saturate(uv - t * bestV), mx, flowScale);
+    float2 chkBwd = SampleNvofUv(TexNvofBwd, saturate(uv + (1.0 - t) * bestV), mx, flowScale);
+    float fbErrPix = length((chkFwd + chkBwd) * float2(dstW, dstH));
+
+    // Exact D3D11 anti-halo motionGain trust gate: suppresses blocky NVOF bleed outside moving silhouettes!
+    float motionGain = (e0 - bestE) / max(e0, 0.012);
+    float gainTrust  = smoothstep(-0.08, 0.20, motionGain);
+    float catFail    = smoothstep(0.14, 0.30, bestC) * smoothstep(2.5, 6.0, fbErrPix);
+    float warpTrust  = gainTrust * (1.0 - catFail);
+
+    // Dead-zone sub-0.05px jitter so static textures/text remain 100% crisp
+    float vMagPix = length(bestV * float2(dstW, dstH));
+    if (vMagPix < 0.05) {
+        bestV = float2(0.0, 0.0);
+        warpTrust = 0.0;
+    }
+
+    // Smooth occlusion-aware blend weight w1 (only triggers on genuine disocclusions!)
+    float occConf = smoothstep(1.6, 4.5, fbErrPix) * smoothstep(0.06, 0.18, bestC);
+    float w1 = t;
+    if (occConf > 0.01) {
+        float m0 = length(chkFwd * float2(dstW, dstH));
+        float m1 = length(chkBwd * float2(dstW, dstH));
+        float bgSide = (m0 + 0.20 < m1) ? 0.0 : ((m1 + 0.20 < m0) ? 1.0 : t);
+        w1 = lerp(t, bgSide, occConf * 0.78);
+    }
+
+    OutMid[tid.xy] = float4(bestV.x, bestV.y, w1, saturate(warpTrust));
 }
