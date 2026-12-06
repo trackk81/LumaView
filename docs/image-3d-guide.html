@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>4K 이미지 비교 슬라이드 · EXR/PSD/시퀀스 · 3D 모델 검수 가이드 — DollView</title>
+  <meta name="description" content="Direct2D GPU 가속 4K 이미지 비교 슬라이드, OpenEXR·PSD·PDF·연번 시퀀스(SQ) 탐색, Windows 탐색기 커스텀 썸네일, FBX/GLB 3D 모델 HDRI 조명 검수 워크플로우를 안내합니다." />
+  <link rel="canonical" href="https://dollview.refboard.org/image-3d-guide.html" />
+  <link rel="stylesheet" href="style.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3835772846253175" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="index.html">
+        <span>DollView</span>
+        <span class="brand-badge" id="verBadge">v0.2.43</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a class="active" href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ" data-en="FAQ">FAQ</a>
+        <a href="about.html" data-ko="소개" data-en="About">소개</a>
+        <a href="contact.html" data-ko="문의" data-en="Contact">문의</a>
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="page-head">
+      <h1 data-ko="4K 이미지 비교 · EXR/PSD/시퀀스 · 3D 모델 검수 가이드" data-en="4K Image Compare, EXR/PSD/Sequence &amp; 3D Inspection Guide">4K 이미지 비교 · EXR/PSD/시퀀스 · 3D 모델 검수 가이드</h1>
+      <p data-ko="3D 아티스트, 일러스트레이터, CG/VFX 작업자가 무거운 제작 툴을 켜지 않고도 결과물을 빠르게 검수할 수 있는 DollView 핵심 워크플로우를 정리했습니다."
+         data-en="Practical inspection workflows for 3D artists, illustrators, and CG/VFX teams—comparing 4K renders, browsing EXR/PSD/SQ files, and lighting 3D assets instantly.">
+        3D 아티스트, 일러스트레이터, CG/VFX 작업자가 무거운 제작 툴을 켜지 않고도 결과물을 빠르게 검수할 수 있는 DollView 핵심 워크플로우를 정리했습니다.
+      </p>
+    </section>
+
+    <div class="ad-slot" id="ad-top"></div>
+
+    <div data-lang-block="ko">
+      <article class="article-block">
+        <h2>1. Direct2D GPU 가속 4K 이미지 비교 슬라이드 활용법</h2>
+        <p>렌더링 패스 비교, AI 업스케일 전·후 확인, 색 보정(컬러 그레이딩) 전·후 대조 시 두 이미지를 번갈아 탭 전환하는 대신 한 화면에서 정확히 겹쳐 비교할 수 있습니다.</p>
+        <ol>
+          <li>비교 기준이 될 첫 번째 이미지를 열고 상단 툴바의 <strong>비교 슬라이드 아이콘</strong>(<code>반전</code> 오른쪽)을 클릭합니다.</li>
+          <li>오른쪽 반쪽에 빈 드롭 카드가 나타나면, 탐색기에서 두 번째 이미지를 끌어다 놓거나 카드를 클릭해 파일을 고릅니다.</li>
+          <li>중앙 <code>&lt; &gt;</code> 핸들을 좌우로 드래그하면 두 이미지의 미세한 노이즈, 선명도, 색감 차이를 즉시 비교할 수 있습니다.</li>
+          <li><strong>300% 이상 확대 상태에서도 부드러운 이유</strong>: DollView는 두 4K/8K 이미지를 Direct2D GPU VRAM 타일 텍스처로 한 번만 업로드하고, 슬라이드 이동과 확대·팬은 GPU 하드웨어 클리핑으로 처리해 창을 최대로 키워도 버벅임이 없습니다.</li>
+          <li>오른쪽 이미지를 기준(레퍼런스)으로 고정한 채 키보드 <code>← / →</code>나 마우스 휠로 왼쪽 이미지 여러 장을 순서대로 비교하는 용도로도 매우 편리합니다.</li>
+        </ol>
+      </article>
+
+      <article class="article-block">
+        <h2>2. OpenEXR · PSD/PSB · PDF · 시퀀스(SQ) 빠른 탐색</h2>
+        <ul>
+          <li><strong>전문 이미지 포맷 기본 지원</strong>: Photoshop, Blender, Maya, Unreal Engine 등에서 출력하는 <code>EXR</code>, <code>PSD/PSB</code>, <code>HDR</code>, <code>TGA</code>, <code>DPX</code>, <code>DDS</code>, <code>WebP</code>, 애니메이션 <code>GIF</code>를 별도 플러그인 없이 바로 열어봅니다.</li>
+          <li><strong>SQ 시퀀스 자동 묶기</strong>: <code>render_0001.exr</code> ~ <code>render_0240.exr</code>처럼 연번으로 된 렌더 시퀀스는 탐색기에서 하나의 <code>SQ</code> 카드로 깔끔하게 묶어 보여주며, 클릭해 열면 마우스 휠이나 가운데 버튼 드래그로 애니메이션처럼 빠르게 스크러빙할 수 있습니다.</li>
+          <li><strong>휠 다이얼 사이드바</strong>: 창 모드와 전체화면 모두에서 마우스 휠을 돌리면 오른쪽에 주변 파일 썸네일 다이얼이 나타나 현재 위치를 직관적으로 파악할 수 있습니다.</li>
+          <li><strong>원본 파일 잠금 방지</strong>: 이미지를 열어둔 상태에서도 파일 핸들을 점유하지 않으므로 Photoshop이나 3D 툴에서 원본 파일을 덮어쓰거나 삭제·이동할 때 충돌이 나지 않습니다.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>3. Windows 탐색기 통합 썸네일 (EXR · PSD · PDF · 3D 모델)</h2>
+        <p>Windows 기본 탐색기는 EXR, PSD, FBX, GLB 파일의 미리보기를 표시하지 않아 파일명만으로 결과물을 찾기 어렵습니다. DollView의 <strong>설정 → 파일 연결 → Windows 탐색기 썸네일</strong> 체크박스를 한 번만 켜면 아래 미리보기가 탐색기 큰 아이콘에 바로 표시됩니다.</p>
+        <ul>
+          <li><strong>이미지</strong>: EXR, PSD, PSB, HDR, TGA, WebP 등(우측 하단 DollView 배지 표시)</li>
+          <li><strong>PDF</strong>: 첫 페이지 미리보기 및 <code>PDF</code> 식별 배지</li>
+          <li><strong>3D 모델</strong>: FBX, GLB, glTF, OBJ, STL 형상과 기본 재질색 미리보기(<code>3D</code> 배지 표시)</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>4. 3D 모델 뷰어: PBR · 툰/외곽선 · HDR 스카이돔 검수</h2>
+        <p>모델링 에셋을 전달받았을 때 Blender나 Maya를 열기 전에 형상, UV 텍스처 매핑, 폴리곤 수, 와이어프레임을 2초 만에 점검할 수 있습니다.</p>
+        <ul>
+          <li><strong>렌더링 프리셋</strong>: 기본 / 사실적 / 툰·외곽선 / 시네마틱·블룸 프리셋과 그림자·SSAO·노출·대비·채도 조절 지원.</li>
+          <li><strong>오프라인 2K HDRI 스카이돔 4종</strong>: 소프트박스 스튜디오, 콘트라스트 스튜디오, 베니스 노을, 숲속 자연광을 오프라인으로 기본 제공하며, 내 <code>.hdr</code> 파일도 불러올 수 있습니다. <code>Shift + 좌우 드래그</code>로 모델을 움직이지 않고 조명 각도만 돌려 재질 반사를 확인하세요.</li>
+          <li><strong>자동 텍스처 탐색</strong>: FBX·OBJ 파일 옆의 <code>textures</code> 하위 폴더나 내보낸 텍스처 경로가 어긋나 있어도 가능한 텍스처를 자동으로 찾아 연결합니다.</li>
+        </ul>
+      </article>
+    </div>
+
+    <div data-lang-block="en" style="display:none">
+      <article class="article-block">
+        <h2>1. Direct2D GPU-Accelerated 4K Image Compare Slider</h2>
+        <p>Compare before/after renders, upscales, or color grades side by side with a synchronized Direct2D GPU divider. Both 4K/8K images stay resident in VRAM tiles so dragging the handle or zooming to 300% remains completely lag-free. Keep a reference image pinned on the right while flipping through variations on the left using <code>← / →</code>.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>2. EXR, PSD, PDF &amp; Sequence (SQ) Pipeline</h2>
+        <p>Browse <code>EXR</code>, <code>PSD/PSB</code>, <code>TGA</code>, <code>HDR</code>, <code>DPX</code>, <code>DDS</code>, multi-page <code>PDF</code>, and animated <code>GIF</code> files without locking source handles. Numbered render sequences automatically collapse into single <code>SQ</code> cards in the gallery and scrub smoothly via mouse wheel.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>3. 3D Asset Inspection with Offline 2K HDRI Lighting</h2>
+        <p>Inspect FBX, GLB/glTF, OBJ/MTL, and STL assets with automatic sibling texture discovery, realistic/toon/bloom presets, wireframe/grid overlays, interactive point lights (<code>L</code>), and 4 built-in 2K HDRI skydomes (rotate lighting with <code>Shift + drag</code>).</p>
+      </article>
+    </div>
+
+    <div class="ad-slot" id="ad-bottom"></div>
+
+    <footer>
+      <span>DollView · Free for personal &amp; commercial use</span>
+      <div class="footer-links">
+        <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="hdr-interpolation.html" data-ko="HDR·보간 가이드" data-en="HDR &amp; Interpolation">HDR·보간 가이드</a>
+        <a href="privacy.html" data-ko="개인정보처리방침" data-en="Privacy Policy">개인정보처리방침</a>
+        <a href="terms.html" data-ko="이용약관" data-en="Terms">이용약관</a>
+      </div>
+    </footer>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>

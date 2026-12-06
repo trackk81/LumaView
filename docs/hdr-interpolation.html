@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>4K HDR10 · NVIDIA NVOF 60/120fps 영상 프레임 보간 완벽 가이드 — DollView</title>
+  <meta name="description" content="Windows에서 4K HDR10(PQ)·HLG 영상을 올바르게 재생하는 방법과 NVIDIA NVOF 5.0 / AMD·Intel Direct3D 11 실시간 60·120fps 프레임 보간 및 원본/보간 비교 슬라이드 활용법을 자세히 설명합니다." />
+  <link rel="canonical" href="https://dollview.refboard.org/hdr-interpolation.html" />
+  <link rel="stylesheet" href="style.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3835772846253175" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="index.html">
+        <span>DollView</span>
+        <span class="brand-badge" id="verBadge">v0.2.43</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a class="active" href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ" data-en="FAQ">FAQ</a>
+        <a href="about.html" data-ko="소개" data-en="About">소개</a>
+        <a href="contact.html" data-ko="문의" data-en="Contact">문의</a>
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="page-head">
+      <h1 data-ko="4K HDR10 · 실시간 60/120fps 영상 프레임 보간 가이드" data-en="4K HDR10 &amp; Real-Time 60/120fps Frame Interpolation Guide">4K HDR10 · 실시간 60/120fps 영상 프레임 보간 가이드</h1>
+      <p data-ko="고주사율 모니터(120Hz·144Hz·240Hz OLED)에서 24/30fps 영상이 끊겨 보이는 이유부터, NVIDIA NVOF 5.0과 Direct3D 11 광학 흐름의 차이, HDR10 색 공간 보존과 비교 슬라이드 활용법까지 정리했습니다."
+         data-en="Understand why 24/30fps video stutters on high-refresh OLED monitors, how hybrid NVIDIA NVOF 5.0 and D3D11 optical flow work, and how to preserve 10-bit HDR10 color.">
+        고주사율 모니터(120Hz·144Hz·240Hz OLED)에서 24/30fps 영상이 끊겨 보이는 이유부터, NVIDIA NVOF 5.0과 Direct3D 11 광학 흐름의 차이, HDR10 색 공간 보존과 비교 슬라이드 활용법까지 정리했습니다.
+      </p>
+    </section>
+
+    <div class="ad-slot" id="ad-top"></div>
+
+    <div data-lang-block="ko">
+      <article class="article-block">
+        <h2>1. 왜 고주사율 OLED 모니터에서는 24fps·30fps 영상이 더 끊겨 보일까?</h2>
+        <p>최신 120Hz~240Hz OLED 및 고주사율 IPS 패널은 픽셀 응답 속도가 0.03~1ms 수준으로 매우 빠릅니다. 과거 잔상이 길었던 LCD와 달리 한 프레임에서 다음 프레임으로 즉시 전환되기 때문에, 카메라가 옆으로 천천히 패닝하는 장면에서는 24fps나 30fps 영상의 프레임 간격(33~41ms)이 그대로 눈에 띄어 흔히 말하는 <strong>스터터링(Stuttering)</strong> 현상이 강하게 느껴집니다.</p>
+        <p>프레임 보간(Frame Interpolation)은 연속된 두 프레임 사이의 픽셀 이동 방향과 속도(광학 흐름, Optical Flow)를 계산해 그 사이 시점의 중간 프레임을 실시간으로 생성하는 기술입니다. 단순히 두 장을 반투명하게 섞는 블렌딩과 달리 물체의 움직임을 따라 픽셀을 재배치하므로 잔상(고스팅)을 줄이면서 움직임을 자연스럽게 만들어 줍니다.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>2. 하이브리드 GPU 가속 구조: NVIDIA NVOF 5.0 vs Direct3D 11 HLSL</h2>
+        <p>기존 프레임 보간 도구들은 특정 그래픽 카드에서만 동작하거나, 복잡한 파이썬·CUDA 환경을 사용자가 직접 구축해야 하는 번거로움이 있었습니다. DollView는 내장 플러그인(<code>DollView.GpuFlow.dll</code>) 하나로 모든 주요 GPU를 지원하는 하이브리드 구조를 사용합니다.</p>
+        <h3>NVIDIA 그래픽 카드 — NVOF 5.0 전용 하드웨어 가속</h3>
+        <ul>
+          <li>RTX 20/30/40/50 시리즈 등 NVIDIA Optical Flow SDK 5.0을 지원하는 드라이버 환경에서는 전용 하드웨어 광학 흐름 엔진(<code>nvofapi64.dll</code>)을 자동으로 우선 사용합니다.</li>
+          <li>일반 3D 셰이더 코어 대신 전용 하드웨어 블록에서 모션 벡터를 추정하므로 4K 60fps 영상에서도 GPU 부하와 전력 소모를 크게 낮출 수 있습니다.</li>
+          <li>실제로 NVOF 가속이 동작 중일 때는 영상 하단 배지가 녹색 <strong><code>NVIDIA 60</code> / <code>NVIDIA 120</code> / <code>NVIDIA HQ 60</code></strong>으로 표시되며, <code>Tab</code> 상세 정보에도 <code>NVIDIA NVOF</code>가 표기됩니다.</li>
+        </ul>
+        <h3>AMD · Intel 그래픽 카드 — 최적화된 Direct3D 11 컴퓨트 셰이더</h3>
+        <ul>
+          <li>AMD Radeon, Intel Arc 및 내장 그래픽 환경에서는 자체 제작한 다중 피라미드 Direct3D 11 HLSL 컴퓨트 셰이더로 자동 전환됩니다.</li>
+          <li>하단 배지에 <code>GPU 60</code> / <code>GPU HQ 60</code>으로 표시되며, 별도 드라이버 플러그인이나 CUDA 설치 없이 즉시 동작합니다.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>3. 보간 모드별 추천 설정과 GPU 사용량 가이드</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>모드</th>
+              <th>특징</th>
+              <th>추천 용도</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>자동 (추천)</strong></td><td>화질과 성능의 균형을 맞추며, 프레임 드롭이 누적되면 현재 영상에서만 자동으로 한 단계 낮춤</td><td>일반 1080p·4K 영화, 애니메이션, 유튜브 다운로드 영상</td></tr>
+            <tr><td><strong>빠름</strong></td><td>가벼운 탐색 단계와 하드웨어 이중선형 워핑으로 GPU 부하 최소화</td><td>노트북, 내장 GPU, 저소음·저전력 시청 환경</td></tr>
+            <tr><td><strong>고화질</strong></td><td>정밀 모션 정제와 Catmull-Rom 고화질 리샘플링으로 미세 디테일 유지</td><td>데스크톱 외장 GPU, 3D 렌더 프리뷰·고화질 4K 감상</td></tr>
+            <tr><td><strong>기본 부드럽게</strong></td><td>별도 런타임 없이 mpv <code>display-resample</code>로 주사율 동기화</td><td>보간 아티팩트 없이 원본 프레임 감각을 유지하고 싶을 때</td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:12px;">재생 중 키보드 <code>I</code> 키로 보간을 즉시 켜거나 끌 수 있고, 하단 톱니바퀴 아이콘에서 목표 프레임(<code>60fps</code> / <code>120fps</code> / <code>2×</code> / <code>모니터 주사율</code>)을 실시간으로 바꿀 수 있습니다.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>4. 영상 비교 슬라이드 (원본 | 보간)로 실시간 품질 확인하기</h2>
+        <p>프레임 보간이 실제로 얼마나 부드러워졌는지, 또는 빠른 장면에서 아티팩트가 없는지 직접 눈으로 확인하고 싶다면 영상 하단 <strong>톱니바퀴 메뉴 → 비교 슬라이드 (원본 | 보간)</strong>을 켜세요.</p>
+        <ul>
+          <li>왼쪽 절반에는 GPU 셰이더에서 보간을 거치지 않은 <strong>원본 프레임 그대로</strong>가, 오른쪽 절반에는 <strong>실시간 보간 프레임</strong>이 동시에 출력됩니다.</li>
+          <li>중앙 <code>&lt; &gt;</code> 핸들을 좌우로 드래그해 원하는 영역을 비교할 수 있으며, 전체화면 모드와 좌우 반전 상태에서도 동일하게 작동합니다.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>5. Windows 4K HDR10(PQ) · HLG 올바른 출력 체크리스트</h2>
+        <ol>
+          <li>HDR 지원 모니터가 HDMI 2.0/2.1 또는 DisplayPort 1.4 이상 케이블로 연결되어 있는지 확인합니다.</li>
+          <li>Windows <strong>설정 → 시스템 → 디스플레이 → HDR 사용</strong>을 켭니다.</li>
+          <li>DollView에서 10비트 HDR10(PQ) 또는 HLG 영상을 열면 하단 재생바에 <strong><code>HDR</code></strong> 배지가 표시되며, 프레임 보간을 켜도 10비트 BT.2020 색 공간 메타데이터가 손실되지 않고 그대로 유지됩니다.</li>
+          <li>일반 SDR 모니터에서는 BT.2390 톤 매핑이 자동 적용되어 색이 뿌옇게 뜨는 현상을 방지합니다. 재생 중 <code>Tab</code> 키를 눌러 실제 입력·출력 색 공간을 확인해 보세요.</li>
+        </ol>
+      </article>
+    </div>
+
+    <div data-lang-block="en" style="display:none">
+      <article class="article-block">
+        <h2>1. Hybrid NVIDIA NVOF 5.0 &amp; Direct3D 11 Optical Flow</h2>
+        <p>DollView bundles <code>DollView.GpuFlow.dll</code> to deliver real-time 60/120fps frame interpolation across all major Windows GPUs without requiring complex CUDA or Python environments.</p>
+        <ul>
+          <li><strong>NVIDIA RTX GPUs</strong>: Automatically uses dedicated <strong>NVOF 5.0</strong> hardware optical flow (<code>nvofapi64.dll</code>) for lower GPU power draw and cleaner motion estimation, indicated by a green <code>NVIDIA 60</code> / <code>NVIDIA HQ 60</code> footer badge.</li>
+          <li><strong>AMD &amp; Intel GPUs</strong>: Automatically runs on optimized multi-level Direct3D 11 HLSL compute shaders while preserving full 10-bit HDR10 (PQ) and HLG color pipelines.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>2. Live Original | Interpolated Compare Slider</h2>
+        <p>Enable <strong>Compare slider (Original | Interpolated)</strong> from the bottom gear popup during playback to drag a live split divider directly over the video—comparing untouched original frames on the left against GPU-interpolated frames on the right, in both windowed and fullscreen modes.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>3. 10-bit HDR10 &amp; HLG Playback</h2>
+        <p>Turn on <strong>Use HDR</strong> in Windows Display Settings for native HDR10/HLG output via D3D11/gpu-next. On SDR displays, DollView applies BT.2390 tone mapping automatically so highlights and colors stay accurate. Press <code>Tab</code> anytime to inspect input and renderer output color spaces.</p>
+      </article>
+    </div>
+
+    <div class="ad-slot" id="ad-bottom"></div>
+
+    <footer>
+      <span>DollView · Free for personal &amp; commercial use</span>
+      <div class="footer-links">
+        <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="image-3d-guide.html" data-ko="이미지·3D 가이드" data-en="Image &amp; 3D Guide">이미지·3D 가이드</a>
+        <a href="privacy.html" data-ko="개인정보처리방침" data-en="Privacy Policy">개인정보처리방침</a>
+        <a href="terms.html" data-ko="이용약관" data-en="Terms">이용약관</a>
+      </div>
+    </footer>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>

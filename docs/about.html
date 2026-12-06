@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DollView 소개 (About) — 개발 철학 및 기술 아키텍처</title>
+  <meta name="description" content="Windows용 무료 올인원 이미지·HDR 영상·3D 모델 뷰어 DollView의 개발 목적, 핵심 기술 스택(Direct2D, D3D11 HLSL, NVIDIA NVOF 5.0, mpv, Three.js) 및 관련 크리에이터 도구를 소개합니다." />
+  <link rel="canonical" href="https://dollview.refboard.org/about.html" />
+  <link rel="stylesheet" href="style.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3835772846253175" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="index.html">
+        <span>DollView</span>
+        <span class="brand-badge" id="verBadge">v0.2.43</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ" data-en="FAQ">FAQ</a>
+        <a class="active" href="about.html" data-ko="소개" data-en="About">소개</a>
+        <a href="contact.html" data-ko="문의" data-en="Contact">문의</a>
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="page-head">
+      <h1 data-ko="DollView 소개" data-en="About DollView">DollView 소개</h1>
+      <p data-ko="이미지·시퀀스·PDF·4K HDR 영상·3D 모델을 가볍고 빠르게 확인하기 위해 만든 Windows 전용 올인원 미디어 뷰어입니다."
+         data-en="A fast, focused Windows all-in-one viewer crafted for artists, engineers, and everyday users working with images, sequences, PDFs, 4K HDR video, and 3D models.">
+        이미지·시퀀스·PDF·4K HDR 영상·3D 모델을 가볍고 빠르게 확인하기 위해 만든 Windows 전용 올인원 미디어 뷰어입니다.
+      </p>
+    </section>
+
+    <div data-lang-block="ko">
+      <article class="article-block">
+        <h2>왜 DollView를 만들었나요?</h2>
+        <p>디자인·3D·영상 작업을 하다 보면 한 폴더 안에 PNG·JPG뿐만 아니라 EXR, PSD, 연번 시퀀스, 4K HDR10 영상, PDF 문서, FBX·GLB 3D 파일이 함께 섞여 있는 경우가 많습니다. 파일 형식마다 서로 다른 무거운 프로그램을 여는 번거로움을 없애고, <strong>더블클릭 한 번과 마우스 휠만으로 모든 작업 자산을 끊김 없이 넘겨볼 수 있는 가벼운 도구</strong>를 목표로 DollView를 개발했습니다.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>핵심 설계 원칙과 기술 스택</h2>
+        <ul>
+          <li><strong>원본 보존 &amp; 로컬 우선</strong>: 보기·회전·반전·비교 등 모든 작업은 화면 표시에서만 처리하며 원본 파일을 절대 수정하거나 외부 서버로 업로드하지 않습니다.</li>
+          <li><strong>하드웨어 GPU 가속</strong>: 이미지 확대·비교 슬라이드는 네이티브 <code>Direct2D</code> 타일 텍스처로, 실시간 영상 프레임 보간은 <code>NVIDIA NVOF 5.0</code> + <code>Direct3D 11 HLSL</code> 하이브리드 엔진(<code>DollView.GpuFlow.dll</code>)으로 가속합니다.</li>
+          <li><strong>투명한 오픈 빌드</strong>: 모든 설치판과 휴대용 ZIP은 GitHub Actions에서 자동 빌드되며, <code>DollView-SHA256SUMS.txt</code> 해시 검증과 자동 롤백 업데이터를 포함합니다.</li>
+          <li><strong>개인·기업 모두 무료</strong>: 누구나 업무·개인 용도로 제한 없이 무료로 사용할 수 있으며, 동봉된 오픈소스 구성 요소의 라이선스는 <code>THIRD-PARTY-NOTICES.txt</code>에 투명하게 공개합니다.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>함께 쓰는 크리에이터 도구 — amtool (refboard.org)</h2>
+        <p>DollView는 창작 워크플로우 프로젝트 생태계(<code>refboard.org</code>)의 일원으로 개발되고 있습니다. 레퍼런스 보드, 프로젝트·컷 정리, AI 생성 흐름을 한곳에 모아 관리하는 Windows 크리에이티브 워크스페이스 <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>도 함께 살펴보세요.</p>
+      </article>
+    </div>
+
+    <div data-lang-block="en" style="display:none">
+      <article class="article-block">
+        <h2>Why DollView?</h2>
+        <p>Creative and technical folders rarely contain just one file type—they mix PNGs, EXR renders, PSDs, numbered sequences, 4K HDR10 clips, PDFs, and FBX/GLB 3D models. DollView brings all of them into one lightweight Windows viewer powered by native Direct2D, Direct3D 11 HLSL, NVIDIA NVOF 5.0, mpv, and Three.js.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>Part of the refboard.org Creator Ecosystem</h2>
+        <p>DollView is built alongside <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>, a Windows creative workspace for reference boards, project/cut organization, and generative workflows. DollView is free for both personal and commercial use.</p>
+      </article>
+    </div>
+
+    <footer>
+      <span>DollView · Free for personal &amp; commercial use</span>
+      <div class="footer-links">
+        <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="contact.html" data-ko="문의" data-en="Contact">문의</a>
+        <a href="privacy.html" data-ko="개인정보처리방침" data-en="Privacy Policy">개인정보처리방침</a>
+        <a href="terms.html" data-ko="이용약관" data-en="Terms">이용약관</a>
+      </div>
+    </footer>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>
