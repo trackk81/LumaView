@@ -206,6 +206,54 @@ static void Layout(){
   }
  }
  ImageCompare();
+ SponsorBannerUi();
+}
+static void SponsorBanners(){
+ Check((bool)Call("SponsorService","IsSafeHttpsUrl","https://trackk81.github.io/LumaView/"),"accepts valid HTTPS banner URL");
+ Check(!(bool)Call("SponsorService","IsSafeHttpsUrl","http://example.com"),"rejects insecure HTTP banner URL");
+ Check(!(bool)Call("SponsorService","IsSafeHttpsUrl","file:///C:/Windows/cmd.exe"),"rejects file:// banner URL");
+ Check(!(bool)Call("SponsorService","IsSafeHttpsUrl","javascript:alert(1)"),"rejects javascript: banner URL");
+ Check(!(bool)Call("SponsorService","IsSafeHttpsUrl","https://localhost/admin"),"rejects loopback banner URL");
+ Check(!(bool)Call("SponsorService","IsSafeHttpsUrl","https://user:pass@example.com"),"rejects credentialed banner URL");
+ string sampleJson=@"{
+  ""schema"":1,""enabled"":true,""refreshHours"":6,""rotateSeconds"":0,
+  ""homepageUrl"":""https://trackk81.github.io/LumaView/"",
+  ""banners"":[
+    {""id"":""ko-only"",""enabled"":true,""lang"":""ko"",""badgeKo"":""AD"",""titleKo"":""한국어 배너"",""bodyKo"":""설명"",""ctaKo"":""열기"",""clickUrl"":""https://example.com/ko"",""weight"":2,""startDate"":""2026-01-01"",""endDate"":""2027-12-31""},
+    {""id"":""en-only"",""enabled"":true,""lang"":""en"",""badgeEn"":""AD"",""titleEn"":""English Banner"",""bodyEn"":""Desc"",""ctaEn"":""Open"",""clickUrl"":""https://example.com/en"",""weight"":1},
+    {""id"":""expired"",""enabled"":true,""lang"":""all"",""titleKo"":""만료"",""clickUrl"":""https://example.com/old"",""endDate"":""2025-12-31""},
+    {""id"":""future"",""enabled"":true,""lang"":""all"",""titleKo"":""예약"",""clickUrl"":""https://example.com/new"",""startDate"":""2028-01-01""},
+    {""id"":""disabled"",""enabled"":false,""lang"":""all"",""titleKo"":""비활성"",""clickUrl"":""https://example.com/off""},
+    {""id"":""unsafe"",""enabled"":true,""lang"":""all"",""titleKo"":""위험"",""clickUrl"":""http://evil.example""}
+  ]
+ }";
+ var feed=Call("SponsorService","ParseFeed",sampleJson);
+ Check(feed!=null,"parses valid sponsor feed JSON");
+ var koActive=(Array)Call("SponsorService","FilterActive",feed,"ko",new DateTime(2026,6,1,0,0,0,DateTimeKind.Utc));
+ var enActive=(Array)Call("SponsorService","FilterActive",feed,"en",new DateTime(2026,6,1,0,0,0,DateTimeKind.Utc));
+ Check(koActive.Length==1&&((string)koActive.GetValue(0).GetType().GetProperty("id").GetValue(koActive.GetValue(0),null))=="ko-only","filters Korean active schedule and rejects unsafe/disabled/expired banners");
+ Check(enActive.Length==1&&((string)enActive.GetValue(0).GetType().GetProperty("id").GetValue(enActive.GetValue(0),null))=="en-only","filters English banners cleanly");
+ var disabledFeed=Call("SponsorService","ParseFeed",sampleJson.Replace("\"enabled\":true,\"refreshHours\"","\"enabled\":false,\"refreshHours\""));
+ Check(((Array)Call("SponsorService","FilterActive",disabledFeed,"ko",new DateTime(2026,6,1,0,0,0,DateTimeKind.Utc))).Length==0,"master enabled=false hides all banners");
+}
+static void SponsorBannerUi(){
+ using(var form=(Form)Activator.CreateInstance(app.GetType("LumaView.Viewer"),new object[]{null})){
+  form.Size=new System.Drawing.Size(1100,720);
+  form.Show();
+  for(int i=0;i<15;i++){Application.DoEvents();System.Threading.Thread.Sleep(15);}
+  var flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+  var card=(Control)form.GetType().GetField("sponsorBanner",flags).GetValue(form);
+  var feed=Call("SponsorService","ParseFeed",@"{""schema"":1,""enabled"":true,""banners"":[{""id"":""ui-test"",""enabled"":true,""lang"":""all"",""badgeKo"":""안내"",""badgeEn"":""INFO"",""titleKo"":""테스트 스폰서 카드"",""titleEn"":""Test Sponsor Card"",""bodyKo"":""탐색기 좌측 하단 배너 테스트"",""bodyEn"":""Left sidebar banner card test"",""ctaKo"":""자세히 보기 →"",""ctaEn"":""Learn more →"",""clickUrl"":""https://trackk81.github.io/LumaView/""}]}");
+  card.GetType().GetMethod("ApplyFeed",flags).Invoke(card,new object[]{feed,new Random(1)});
+  Application.DoEvents();
+  Check(card.Visible&&card.Height>=80,"sponsor banner card becomes visible in Explorer left sidebar");
+  using(var bmp=new System.Drawing.Bitmap(Math.Max(1,card.Width),Math.Max(1,card.Height)))card.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,bmp.Width,bmp.Height));
+  card.GetType().GetMethod("UpdateContainerFit",flags).Invoke(card,new object[]{200});
+  Check(!card.Visible,"sponsor banner hides automatically when sidebar height is too short");
+  card.GetType().GetMethod("UpdateContainerFit",flags).Invoke(card,new object[]{700});
+  Check(card.Visible,"sponsor banner reappears when sidebar height is sufficient");
+  form.Close();
+ }
 }
 static void ImageCompare(){
  string dir=Path.Combine(Path.GetTempPath(),"DollView-cmp-"+Guid.NewGuid().ToString("N"));
@@ -249,6 +297,6 @@ static void ImageCompare(){
   using(var fs2=new FileStream(rightPath,FileMode.Open,FileAccess.Read,FileShare.None))Check(fs2.Length>0,"right compare image unlocked");
  }finally{try{Directory.Delete(dir,true);}catch{}}
 }
-[STAThread]static int Main(string[] args){try{app=Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"DollView.exe"));Application.EnableVisualStyles();Associations();Updater();Components();FbxTextures();AnimatedGif();if(!args.Contains("--no-ui"))Layout();Console.WriteLine("PASS release registration, updater, component setup and UI checks.");return 0;}catch(Exception e){Console.WriteLine(e);return 1;}}
+[STAThread]static int Main(string[] args){try{app=Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"DollView.exe"));Application.EnableVisualStyles();Associations();Updater();Components();FbxTextures();AnimatedGif();SponsorBanners();if(!args.Contains("--no-ui"))Layout();Console.WriteLine("PASS release registration, updater, component setup and UI checks.");return 0;}catch(Exception e){Console.WriteLine(e);return 1;}}
 }
 

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DollView — Windows 이미지 · 4K HDR 영상 · 3D 모델 무료 뷰어</title>
+  <meta name="description" content="EXR, PSD, PDF, 4K HDR10 영상, NVIDIA NVOF 실시간 프레임 보간, GPU 이미지/영상 비교 슬라이드, FBX/GLB 3D 모델을 빠르게 열어보는 무료 Windows 뷰어" />
+  <link rel="stylesheet" href="style.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3835772846253175" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="index.html">
+        <span>DollView</span>
+        <span class="brand-badge" id="verBadge">v0.2.43</span>
+      </a>
+      <nav class="nav-links">
+        <a class="active" href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ · 문제해결" data-en="FAQ">FAQ · 문제해결</a>
+        <a href="https://github.com/trackk81/LumaView/releases" target="_blank" rel="noopener" data-ko="릴리스" data-en="Releases">릴리스</a>
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1 data-ko="이미지 · 4K HDR 영상 · 3D 모델을 한 번에" data-en="Images, 4K HDR Video &amp; 3D Models in One Fast Viewer">이미지 · 4K HDR 영상 · 3D 모델을 한 번에</h1>
+      <p data-ko="EXR·PSD·PDF부터 4K HDR10 영상, NVIDIA NVOF 실시간 프레임 보간, Direct2D GPU 이미지/영상 비교 슬라이드, FBX·GLB 3D 모델까지 빠르게 열어보는 Windows 무료 올인원 뷰어입니다."
+         data-en="A fast, free Windows viewer for EXR, PSD, PDF, 4K HDR10 video, hybrid NVIDIA NVOF frame interpolation, GPU comparison sliders, and FBX/GLB 3D models.">
+        EXR·PSD·PDF부터 4K HDR10 영상, NVIDIA NVOF 실시간 프레임 보간, Direct2D GPU 이미지/영상 비교 슬라이드, FBX·GLB 3D 모델까지 빠르게 열어보는 Windows 무료 올인원 뷰어입니다.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" id="dlSetup" href="https://github.com/trackk81/LumaView/releases/latest" target="_blank" rel="noopener" data-ko="Windows 설치판 다운로드 (x64)" data-en="Download Windows Installer (x64)">Windows 설치판 다운로드 (x64)</a>
+        <a class="btn" id="dlZip" href="https://github.com/trackk81/LumaView/releases/latest" target="_blank" rel="noopener" data-ko="휴대용 ZIP 다운로드" data-en="Download Portable ZIP">휴대용 ZIP 다운로드</a>
+        <a class="btn" href="guide.html" data-ko="상세 사용법 보기" data-en="Read User Guide">상세 사용법 보기</a>
+      </div>
+      <div class="meta-note" data-ko="Windows 10 / 11 (64비트) · 개인 및 기업 업무용 무료" data-en="Windows 10 / 11 (64-bit) · Free for personal &amp; commercial use">
+        Windows 10 / 11 (64비트) · 개인 및 기업 업무용 무료
+      </div>
+    </section>
+
+    <!-- [상단 광고 슬롯] Google AdSense 또는 카카오 애드핏 코드를 아래 div 안에 붙여넣으세요 -->
+    <div class="ad-slot" id="ad-top"></div>
+
+    <section class="grid">
+      <article class="card">
+        <h3><span data-ko="GPU 이미지 비교 슬라이드" data-en="GPU Image Compare Slider">GPU 이미지 비교 슬라이드</span> <span class="pill">Direct2D</span></h3>
+        <p data-ko="상단 슬라이드바 아이콘을 누르고 오른쪽 빈 여백에 비교할 이미지를 끌어다 놓으면 4K 이미지 두 장도 확대·이동 동기화로 6000fps급 GPU 가속으로 즉시 비교할 수 있습니다."
+           data-en="Click the toolbar slider icon and drop a second image into the right slot to compare two 4K images with synchronized zoom &amp; pan at full Direct2D GPU speed.">
+          상단 슬라이드바 아이콘을 누르고 오른쪽 빈 여백에 비교할 이미지를 끌어다 놓으면 4K 이미지 두 장도 확대·이동 동기화로 즉시 비교할 수 있습니다.
+        </p>
+      </article>
+      <article class="card">
+        <h3><span data-ko="하이브리드 프레임 보간 &amp; 비교" data-en="Hybrid Frame Interpolation">하이브리드 프레임 보간 &amp; 비교</span> <span class="pill">NVIDIA NVOF</span></h3>
+        <p data-ko="NVIDIA 그래픽 카드에서는 전용 NVOF 5.0 하드웨어 가속(NVIDIA 60/120 배지)을 우선 사용하고, AMD/Intel에서는 최적화된 D3D11 광학 흐름으로 4K HDR10 영상을 실시간 보간·슬라이드 비교합니다."
+           data-en="Prioritizes dedicated NVIDIA NVOF 5.0 hardware acceleration (green NVIDIA badge) and falls back to optimized D3D11 compute shaders on AMD/Intel for 4K HDR10 real-time interpolation and live split comparison.">
+          NVIDIA 전용 NVOF 5.0 하드웨어 가속과 AMD/Intel D3D11 광학 흐름으로 4K HDR10 영상을 실시간 보간하고 원본과 슬라이드 비교할 수 있습니다.
+        </p>
+      </article>
+      <article class="card">
+        <h3><span data-ko="전문 포맷 · 시퀀스 · PDF" data-en="Pro Formats, Sequences &amp; PDF">전문 포맷 · 시퀀스 · PDF</span></h3>
+        <p data-ko="JPG, PNG, WebP, GIF 애니메이션은 물론 EXR, PSD/PSB, TGA, HDR, DPX, DDS, PDF 다중 페이지, SQ 시퀀스 묶음과 Windows 탐색기 썸네일까지 기본 지원합니다."
+           data-en="Supports JPG, PNG, WebP, animated GIF, EXR, PSD/PSB, TGA, HDR, DPX, DDS, multi-page PDF, image sequences (SQ), and native Windows Explorer thumbnails.">
+          JPG, PNG, WebP, GIF 애니메이션은 물론 EXR, PSD/PSB, TGA, HDR, DPX, DDS, PDF, 시퀀스(SQ) 묶음과 탐색기 썸네일까지 지원합니다.
+        </p>
+      </article>
+      <article class="card">
+        <h3><span data-ko="3D 모델 &amp; HDR 스카이돔" data-en="3D Models &amp; HDR Skydome">3D 모델 &amp; HDR 스카이돔</span></h3>
+        <p data-ko="FBX, GLB/glTF, OBJ, STL 3D 모델을 사실적 · 툰/외곽선 · 블룸 렌더링과 오프라인 2K HDRI 스카이돔, 포인트 라이트로 별도 툴 없이 바로 확인합니다."
+           data-en="Inspect FBX, GLB/glTF, OBJ, and STL models with realistic, toon/outline, and bloom presets, offline 2K HDRI lighting, and interactive point lights.">
+          FBX, GLB/glTF, OBJ, STL 3D 모델을 사실적 · 툰/외곽선 · 블룸 렌더링과 2K HDRI 환경 조명으로 바로 확인합니다.
+        </p>
+      </article>
+    </section>
+
+    <h2 class="section-title" data-ko="지원 파일 형식 한눈에 보기" data-en="Supported Formats at a Glance">지원 파일 형식 한눈에 보기</h2>
+    <table>
+      <thead>
+        <tr>
+          <th data-ko="분류" data-en="Category">분류</th>
+          <th data-ko="지원 확장자" data-en="Supported Extensions">지원 확장자</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td data-ko="일반 · 전문 이미지" data-en="Standard &amp; Pro Images">일반 · 전문 이미지</td><td><code>JPG</code> <code>PNG</code> <code>WebP</code> <code>GIF</code> <code>BMP</code> <code>TIFF</code> <code>ICO</code> <code>EXR</code> <code>PSD</code> <code>PSB</code> <code>TGA</code> <code>HDR</code> <code>DPX</code> <code>DDS</code></td></tr>
+        <tr><td data-ko="문서 · 시퀀스" data-en="Documents &amp; Sequences">문서 · 시퀀스</td><td><code>PDF</code> (다중 페이지 휠 탐색·인쇄), 연번 이미지 시퀀스 <code>SQ</code> 자동 묶기</td></tr>
+        <tr><td data-ko="영상 (HDR10 · HLG)" data-en="Video (HDR10 · HLG)">영상 (HDR10 · HLG)</td><td><code>MP4</code> <code>MKV</code> <code>MOV</code> <code>WEBM</code> <code>AVI</code> <code>WMV</code> <code>M4V</code> <code>MPG</code></td></tr>
+        <tr><td data-ko="3D 모델" data-en="3D Models">3D 모델</td><td><code>FBX</code> <code>GLB</code> <code>glTF</code> <code>OBJ</code> (MTL) <code>STL</code></td></tr>
+      </tbody>
+    </table>
+
+    <!-- [하단 광고 슬롯] Google AdSense 또는 카카오 애드핏 코드를 아래 div 안에 붙여넣으세요 -->
+    <div class="ad-slot" id="ad-bottom"></div>
+
+    <footer>
+      <span>DollView · Free for personal &amp; commercial use</span>
+      <div class="footer-links">
+        <a href="https://www.refboard.org/" target="_blank" rel="noopener">amtool (refboard.org)</a>
+        <a href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ" data-en="FAQ">FAQ</a>
+        <a href="privacy.html" data-ko="개인정보처리방침" data-en="Privacy Policy">개인정보처리방침</a>
+        <a href="https://github.com/trackk81/LumaView/blob/main/LICENSE.txt" target="_blank" rel="noopener">LICENSE</a>
+      </div>
+    </footer>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "enabled": true,
+  "refreshHours": 6,
+  "rotateSeconds": 0,
+  "homepageUrl": "https://dollview.refboard.org/",
+  "banners": [
+    {
+      "id": "dollview-official-guide",
+      "enabled": true,
+      "lang": "all",
+      "badgeKo": "가이드",
+      "badgeEn": "GUIDE",
+      "titleKo": "DollView 공식 가이드 & 단축키",
+      "titleEn": "DollView Official Guide & Shortcuts",
+      "bodyKo": "4K HDR · NVOF 보간 · 이미지/영상 비교 슬라이드 활용법을 확인하세요.",
+      "bodyEn": "Explore 4K HDR, NVOF interpolation, and image/video compare slider tips.",
+      "ctaKo": "가이드 열기 →",
+      "ctaEn": "Open Guide →",
+      "imageUrl": "",
+      "clickUrl": "https://dollview.refboard.org/guide.html",
+      "weight": 2,
+      "startDate": "",
+      "endDate": ""
+    },
+    {
+      "id": "refboard-amtool",
+      "enabled": true,
+      "lang": "all",
+      "badgeKo": "추천",
+      "badgeEn": "TOOL",
+      "titleKo": "amtool — 창작의 흐름을 한곳에",
+      "titleEn": "amtool — Creator Reference Hub",
+      "bodyKo": "레퍼런스 관리와 창작 작업 흐름을 깔끔하게 정리해 보세요.",
+      "bodyEn": "Organize references and creative workflows cleanly in one place.",
+      "ctaKo": "refboard.org 열기 →",
+      "ctaEn": "Visit refboard.org →",
+      "imageUrl": "",
+      "clickUrl": "https://www.refboard.org/",
+      "weight": 1,
+      "startDate": "",
+      "endDate": ""
+    },
+    {
+      "id": "sponsor-template-example",
+      "enabled": false,
+      "lang": "ko",
+      "badgeKo": "AD",
+      "badgeEn": "AD",
+      "titleKo": "스폰서 / 제휴 배너 제목 예시",
+      "titleEn": "Sample Sponsor Banner Title",
+      "bodyKo": "이 항목을 복사해 enabled를 true로 바꾸면 앱 재배포 없이 배너가 표시됩니다.",
+      "bodyEn": "Copy this entry and set enabled to true to display a sponsor banner without rebuilding.",
+      "ctaKo": "바로가기 →",
+      "ctaEn": "Visit →",
+      "imageUrl": "https://raw.githubusercontent.com/trackk81/LumaView/main/docs/img/sample.png",
+      "clickUrl": "https://example.com",
+      "weight": 2,
+      "startDate": "2026-01-01",
+      "endDate": "2027-12-31"
+    }
+  ]
+}

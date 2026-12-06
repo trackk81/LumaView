@@ -408,7 +408,14 @@ sealed class SettingsDialog:Form {
         interpCard.Controls.Add(interpTarget);
         interpCard.Controls.Add(interpStatus);
 
-        var general=new SettingsStack();general.Controls.Add(ModernUi.Text(Ui.T("일반"),false,21,true));general.Controls.Add(ModernUi.Text(ComponentSetup.Say("편안한 작업 환경을 만들어 보세요.","Make your workspace feel right."),true));general.Controls.Add(appearance);general.Controls.Add(custom);general.Controls.Add(interpCard);
+        var webButton=new ModernButton{Name="openWebsiteButton",Text=ComponentSetup.Say("공식 홈페이지 열기","Open official website")};
+        webButton.Click+=delegate{SponsorService.OpenSafeUrl(SponsorService.ActiveHomepageUrl);};
+        var webCard=new ModernCard();
+        webCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("공식 페이지 및 업데이트 안내","Official website & updates"),false,12,true));
+        webCard.Controls.Add(ModernUi.Text(ComponentSetup.Say("사용법, 단축키, 최신 릴리스와 공식 가이드를 웹 브라우저에서 확인할 수 있습니다.","Open the DollView website in your browser for guides, shortcuts, and release notes."),true));
+        webCard.Controls.Add(ModernUi.Actions(webButton));
+
+        var general=new SettingsStack();general.Controls.Add(ModernUi.Text(Ui.T("일반"),false,21,true));general.Controls.Add(ModernUi.Text(ComponentSetup.Say("편안한 작업 환경을 만들어 보세요.","Make your workspace feel right."),true));general.Controls.Add(appearance);general.Controls.Add(custom);general.Controls.Add(interpCard);general.Controls.Add(webCard);
         var associationSettings=new AssociationSettings();
         var componentSettings=new ComponentSettings(()=>associationSettings.SelectedExtensions);
         componentSettings.InterpolationChanged+=refreshInterpNote;
@@ -449,7 +456,7 @@ sealed class SettingsDialog:Form {
 partial class Viewer {
     void ShowSettings(){using(var dialog=new SettingsDialog())if(dialog.ShowDialog(this)==DialogResult.OK){
         foreach(Form form in Application.OpenForms)Ui.Apply(form);Ui.Apply(toolbar);Ui.Apply(canvas.ContextMenuStrip);
-        RefreshShortcutTooltips();RefreshPrintLabels();RefreshCompareButton();
+        RefreshShortcutTooltips();RefreshPrintLabels();RefreshCompareButton();sponsorBanner.RefreshPresentation();
         foreach(TreeNode node in folders.Nodes)node.Text=Ui.T(node.Text);
         foreach(ListViewItem item in fileList.Items)ApplyGalleryItemText(item);
         UpdateInfo();

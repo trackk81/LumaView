@@ -15,6 +15,8 @@ partial class Viewer {
     readonly TreeView folders=new TreeView();
     readonly ShellIcons shellIcons=new ShellIcons();
     readonly ListView fileList=new ListView();
+    readonly SponsorBannerCard sponsorBanner=new SponsorBannerCard();
+    CancellationTokenSource sponsorCts;
     ImageList thumbnails;
     readonly SemaphoreSlim thumbnailWorker=new SemaphoreSlim(1,1);
     string browsingFolder, loadedGalleryFolder, pendingGallerySelection;
@@ -56,8 +58,9 @@ partial class Viewer {
         foreach(var drive in DriveInfo.GetDrives()){string label=drive.Name;try{if(drive.DriveType!=DriveType.Network && drive.IsReady && drive.VolumeLabel.Length>0)label=drive.VolumeLabel+" ("+drive.Name+")";}catch{}pc.Nodes.Add(FolderNode(label,drive.Name));}pc.Expand();
         folders.BeforeExpand+=delegate(object sender,TreeViewCancelEventArgs e){if(!syncingTree)Populate(e.Node);};
         folders.AfterSelect+=delegate(object sender,TreeViewEventArgs e){if(!syncingTree && e.Node.Tag is string)Browse((string)e.Node.Tag);};
-        split.Panel1.Padding=new Padding(14,14,10,12);split.Panel1.Controls.Add(folders);
+        split.Panel1.Padding=new Padding(14,14,10,12);split.Panel1.Controls.Add(folders);split.Panel1.Controls.Add(sponsorBanner);
         split.Panel1.Controls.Add(new Label{Text=ComponentSetup.Say("폴더","FOLDERS"),Dock=DockStyle.Top,Height=34,Font=new Font("Segoe UI",9,FontStyle.Bold)});
+        split.Panel1.Resize+=delegate{sponsorBanner.UpdateContainerFit(split.Panel1.ClientSize.Height);};
         thumbnails=CreateGalleryImages();
         fileList.Dock=DockStyle.Fill;fileList.View=View.LargeIcon;fileList.LargeImageList=thumbnails;fileList.MultiSelect=false;fileList.HideSelection=false;fileList.BackColor=Color.FromArgb(40,43,48);fileList.ForeColor=Color.Gainsboro;fileList.BorderStyle=BorderStyle.None;fileList.ShowItemToolTips=true;
         fileList.HandleCreated+=delegate{ModernUi.GallerySpacing(fileList);};fileList.FontChanged+=delegate{ModernUi.GallerySpacing(fileList);};
@@ -65,9 +68,20 @@ partial class Viewer {
         fileList.SelectedIndexChanged+=delegate{UpdateBrowserInfo();};
         split.Panel2.Controls.Add(fileList);browser.Controls.Add(split);browser.Controls.Add(addressBar);Controls.Add(browser);
         canvas.Visible=false;
-        Shown+=delegate{if(!startupOpening && browsingFolder==null)Browse(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));};
-        FormClosing+=delegate{galleryClosing=true;folderVersion++;};
-        Disposed+=delegate{if(thumbnails!=null)thumbnails.Dispose();shellIcons.Dispose();};
+        Shown+=delegate{if(!startupOpening && browsingFolder==null)Browse(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));LoadSponsorBannerAsync();};
+        FormClosing+=delegate{galleryClosing=true;folderVersion++;if(sponsorCts!=null)try{sponsorCts.Cancel();}catch{}};
+        Disposed+=delegate{if(sponsorCts!=null){sponsorCts.Dispose();sponsorCts=null;}if(thumbnails!=null)thumbnails.Dispose();shellIcons.Dispose();};
+    }
+    async void LoadSponsorBannerAsync(){
+        var cts=new CancellationTokenSource();
+        sponsorCts=cts;
+        try{
+            var feed=await SponsorService.LoadFeedAsync(cts.Token);
+            if(IsDisposed||Disposing||galleryClosing||cts.IsCancellationRequested||feed==null)return;
+            sponsorBanner.ApplyFeed(feed);
+            sponsorBanner.UpdateContainerFit(split.Panel1.ClientSize.Height);
+            if(full||playbackActive)sponsorBanner.SetPaused(true);
+        }catch{}
     }
     void AddRoot(string name,string path){if(!String.IsNullOrEmpty(path))folders.Nodes.Add(FolderNode(name,path));}
     sealed class FolderTreeNode:TreeNode {
@@ -245,6 +259,7 @@ partial class Viewer {
     }
     void ShowMediaViewer(MediaViewerForm viewer){
         bool restoreBrowser=Visible;
+        sponsorBanner.SetPaused(true);
         if(restoreBrowser)Hide();
         try{viewer.ShowDialog(this);}
         finally{
@@ -254,6 +269,7 @@ partial class Viewer {
                     Show();
                     Activate();
                     RefreshGallerySurface();
+                    sponsorBanner.SetPaused(false);
                 }
             }
         }
@@ -292,6 +308,7 @@ partial class Viewer {
     void EnterImageView(bool allowEmpty=false){
         if((album.Image==null&&!allowEmpty) || full)return;
         full=true;
+        sponsorBanner.SetPaused(true);
         galleryMinimumSize=MinimumSize;
         MinimumSize=new Size(360,230);
         browser.Visible=false;
@@ -344,6 +361,8 @@ partial class Viewer {
         }finally{ResumeLayout(true);}
         Text=AppUpdater.WindowTitle(browsingFolder);
         RefreshGallerySurface();
+        sponsorBanner.SetPaused(false);
+        sponsorBanner.UpdateContainerFit(split.Panel1.ClientSize.Height);
         if(album.Image!=null)SyncExplorer();
         else if(browsingFolder!=null&&!galleryLoading&&!String.Equals(loadedGalleryFolder,browsingFolder,StringComparison.OrdinalIgnoreCase))Browse(browsingFolder);
         fileList.Focus();UpdateBrowserInfo();

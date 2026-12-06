@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DollView 사용 가이드 — 이미지 비교 · 4K HDR · NVOF 프레임 보간 · 3D 뷰어</title>
+  <meta name="description" content="DollView 이미지 비교 슬라이드, NVIDIA NVOF 5.0 60/120fps 영상 프레임 보간, HDR10 설정, 3D HDRI 렌더링, 탐색기 썸네일 설정 가이드" />
+  <link rel="stylesheet" href="style.css" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3835772846253175" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="index.html">
+        <span>DollView</span>
+        <span class="brand-badge" id="verBadge">v0.2.43</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a class="active" href="guide.html" data-ko="사용 가이드" data-en="Guide">사용 가이드</a>
+        <a href="faq.html" data-ko="FAQ · 문제해결" data-en="FAQ">FAQ · 문제해결</a>
+        <a href="https://github.com/trackk81/LumaView/releases" target="_blank" rel="noopener" data-ko="릴리스" data-en="Releases">릴리스</a>
+        <button class="lang-btn" id="langBtn" type="button">English</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="page-head">
+      <h1 data-ko="DollView 상세 사용 가이드" data-en="DollView User Guide">DollView 상세 사용 가이드</h1>
+      <p data-ko="처음 설치부터 4K 이미지 비교, NVIDIA NVOF 프레임 보간, HDR10 영상 재생, 3D 모델 검수까지 핵심 기능을 정리했습니다."
+         data-en="From first-time setup to 4K GPU image comparison, hybrid NVIDIA NVOF frame interpolation, HDR10 playback, and 3D model inspection.">
+        처음 설치부터 4K 이미지 비교, NVIDIA NVOF 프레임 보간, HDR10 영상 재생, 3D 모델 검수까지 핵심 기능을 정리했습니다.
+      </p>
+    </section>
+
+    <!-- [상단 광고 슬롯] Google AdSense 또는 카카오 애드핏 코드를 아래 div 안에 붙여넣으세요 -->
+    <div class="ad-slot" id="ad-top"></div>
+
+    <div data-lang-block="ko">
+      <article class="article-block">
+        <h2>1. 처음 실행 시 한 번에 준비하기</h2>
+        <p>설치판(<code>DollView-Setup-x64.exe</code>) 또는 휴대용 ZIP(<code>DollView-win-x64.zip</code>)을 실행한 뒤 <strong>설정 → 구성 요소 → 한 번에 준비하기</strong>를 누르면 아래 구성 요소를 자동으로 확인하고 설치합니다.</p>
+        <ul>
+          <li><strong>3D 모델 뷰어용 WebView2 런타임</strong>: 미설치 PC에서만 공식 서명된 Microsoft 런타임을 자동 설치합니다.</li>
+          <li><strong>영상 재생 엔진(HDR10·HLG)</strong>: 기본 동봉되며, 파일이 누락된 경우 공식 패키지를 SHA-256 검증 후 복구합니다.</li>
+          <li><strong>영상 프레임 보간 런타임 (약 36MB)</strong>: 60/120fps 실시간 광학 흐름 보간에 필요한 경량 런타임을 사용자 폴더에 안전하게 설치합니다.</li>
+          <li><strong>파일 연결 &amp; 탐색기 썸네일</strong>: EXR·PSD·HDR·TGA·PDF·FBX·GLB 파일의 Windows 탐색기 큰 아이콘 미리보기를 한 번에 활성화할 수 있습니다.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>2. Direct2D GPU 가속 이미지 비교 슬라이드</h2>
+        <p>원본 렌더와 후보정 결과, 또는 업스케일 전·후 이미지를 픽셀 단위로 대조할 때 유용합니다.</p>
+        <ol>
+          <li>이미지를 연 상태에서 상단 툴바의 <strong>비교 슬라이드 아이콘</strong>(<code>반전</code> 오른쪽)을 클릭합니다.</li>
+          <li>화면이 좌·우로 분할되며 오른쪽에 빈 드롭 영역이 나타납니다.</li>
+          <li>비교할 두 번째 이미지를 오른쪽 여백에 <strong>끌어다 놓거나</strong>, 빈 카드를 <strong>클릭</strong>해 파일을 선택합니다.</li>
+          <li>중앙 <code>&lt; &gt;</code> 핸들을 좌우로 드래그해 두 이미지를 겹쳐 비교하세요. 핸들을 더블클릭하면 50% 중앙으로 복귀합니다.</li>
+          <li><code>Ctrl + 휠</code>로 확대하거나 마우스로 이동하면 두 이미지가 동기화되며, 해상도가 다른 동일 비율 이미지(예: 4K vs 1080p)도 같은 크기로 정렬됩니다.</li>
+          <li>오른쪽 상단 파일명 배지(<code>파일명 ▾</code>)를 눌러 비교 이미지를 즉시 교체하거나, 키보드 <code>← / →</code>로 왼쪽 원본만 넘겨가며 비교할 수 있습니다.</li>
+        </ol>
+      </article>
+
+      <article class="article-block">
+        <h2>3. 실시간 영상 프레임 보간 &amp; 원본/보간 비교 슬라이드</h2>
+        <p>30fps 애니메이션·영화·렌더 프리뷰를 60fps·120fps·모니터 주사율로 실시간 보간합니다.</p>
+        <h3>하이브리드 GPU 가속 (NVIDIA · AMD · Intel)</h3>
+        <ul>
+          <li><strong>NVIDIA GPU</strong>: 전용 <strong>NVOF 5.0 하드웨어 광학 흐름 가속</strong>을 자동 감지해 우선 사용합니다. 동작 중에는 하단 배지가 녹색 <strong><code>NVIDIA 60</code> / <code>NVIDIA HQ 60</code></strong>으로 표시됩니다.</li>
+          <li><strong>AMD · Intel GPU</strong>: 최적화된 Direct3D 11 컴퓨트 셰이더(<code>DollView.GpuFlow.dll</code>)로 자동 동작하며, 10비트 HDR10(PQ)·HLG 색 공간을 유지합니다.</li>
+        </ul>
+        <h3>보간 모드 및 비교 슬라이드</h3>
+        <ul>
+          <li>영상 하단 <strong>톱니바퀴 아이콘</strong> 또는 <code>I</code> 키로 보간을 켜고 끌 수 있습니다.</li>
+          <li><strong>자동(추천)</strong> / <strong>빠름</strong> / <strong>고화질</strong> / <strong>기본 부드럽게</strong> 모드를 선택할 수 있습니다.</li>
+          <li>톱니바퀴 메뉴에서 <strong>비교 슬라이드 (원본 | 보간)</strong>을 켜면 재생 중인 영상 위에서 왼쪽 원본 프레임과 오른쪽 보간 프레임의 차이를 실시간으로 확인할 수 있습니다(전체화면·좌우 반전 지원).</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>4. HDR10 · HLG 영상 출력 설정</h2>
+        <p>HDR 지원 모니터를 사용 중이라면 Windows <strong>설정 → 시스템 → 디스플레이 → HDR 사용</strong>을 켜세요. DollView는 D3D11/gpu-next로 HDR10(PQ)과 HLG 신호를 자동 출력하며, 일반 SDR 모니터에서는 BT.2390 톤 매핑을 적용해 색이 바래지 않게 재생합니다. 재생 중 <code>Tab</code> 키를 누르면 입력 색 공간과 실제 출력 색 공간을 확인할 수 있습니다.</p>
+      </article>
+
+      <article class="article-block">
+        <h2>5. 3D 모델 검수 &amp; HDR 스카이돔</h2>
+        <p>FBX, GLB, glTF, OBJ(MTL), STL 파일을 더블클릭하면 내장 Three.js/WebGL 뷰어에서 바로 열립니다. 상단 <strong>렌더링 효과</strong> 메뉴에서 사실적·툰/외곽선·블룸 프리셋과 오프라인 2K HDRI 스카이돔 4종을 전환할 수 있으며, <code>Shift + 좌우 드래그</code>로 모델을 고정한 채 환경 조명만 회전할 수 있습니다. <code>L</code> 키로 포인트 라이트를 추가해 음영을 세밀하게 점검할 수 있습니다.</p>
+      </article>
+    </div>
+
+    <div data-lang-block="en" style="display:none">
+      <article class="article-block">
+        <h2>1. One-Click Quick Setup</h2>
+        <p>After launching DollView (Installer or Portable ZIP), open <strong>Settings → Components → Quick setup</strong> to automatically verify and prepare optional components:</p>
+        <ul>
+          <li><strong>WebView2 Runtime</strong>: Installs Microsoft's signed runtime only if missing (used for the 3D viewer).</li>
+          <li><strong>Video Engine (HDR10 / HLG)</strong>: Bundled by default; repairs missing files with SHA-256 verification.</li>
+          <li><strong>Frame Interpolation Runtime (~36 MB)</strong>: Installs the lightweight portable VapourSynth runtime into your user profile for 60/120fps optical flow interpolation.</li>
+          <li><strong>File Associations &amp; Explorer Thumbnails</strong>: Enables Windows Explorer previews for EXR, PSD, HDR, TGA, PDF, FBX, and GLB files in one click.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>2. Direct2D GPU Image Compare Slider</h2>
+        <ol>
+          <li>Open any image and click the <strong>Compare slider</strong> icon in the top toolbar (right next to Flip).</li>
+          <li>Your current image appears on the left half with a clean drop slot on the right half.</li>
+          <li><strong>Drag &amp; drop</strong> another image into the right area, or click the drop card to pick a file.</li>
+          <li>Drag the center <code>&lt; &gt;</code> divider handle to compare pixel-for-pixel; double-click the handle to reset to 50%.</li>
+          <li>Zoom (<code>Ctrl + Wheel</code>) and pan stay synchronized across both images at full Direct2D GPU speed, even with two 4K images.</li>
+        </ol>
+      </article>
+
+      <article class="article-block">
+        <h2>3. Hybrid Frame Interpolation &amp; Live Video Compare Slider</h2>
+        <ul>
+          <li><strong>NVIDIA GPUs</strong>: Automatically uses dedicated <strong>NVIDIA Optical Flow (NVOF 5.0)</strong> hardware acceleration and shows a green <strong><code>NVIDIA 60</code> / <code>NVIDIA HQ 60</code></strong> status badge.</li>
+          <li><strong>AMD &amp; Intel GPUs</strong>: Automatically uses optimized Direct3D 11 HLSL compute shaders (<code>DollView.GpuFlow.dll</code>) with full 10-bit HDR10/HLG preservation.</li>
+          <li>Open the bottom gear menu and toggle <strong>Compare slider (Original | Interpolated)</strong> to visually verify smoothness and artifact control in real time.</li>
+        </ul>
+      </article>
+
+      <article class="article-block">
+        <h2>4. 3D Model Inspection &amp; HDRI Lighting</h2>
+        <p>Open FBX, GLB, glTF, OBJ/MTL, and STL files with realistic, toon/outline, and bloom presets plus 4 offline 2K HDRI skydomes. Hold <code>Shift + horizontal drag</code> to orbit lighting independently, and press <code>L</code> to add interactive point lights.</p>
+      </article>
+    </div>
+
+    <!-- [하단 광고 슬롯] Google AdSense 또는 카카오 애드핏 코드를 아래 div 안에 붙여넣으세요 -->
+    <div class="ad-slot" id="ad-bottom"></div>
+
+    <footer>
+      <span>DollView · Free for personal &amp; commercial use</span>
+      <div class="footer-links">
+        <a href="index.html" data-ko="홈" data-en="Home">홈</a>
+        <a href="faq.html" data-ko="FAQ" data-en="FAQ">FAQ</a>
+        <a href="privacy.html" data-ko="개인정보처리방침" data-en="Privacy Policy">개인정보처리방침</a>
+        <a href="https://github.com/trackk81/LumaView/blob/main/LICENSE.txt" target="_blank" rel="noopener">LICENSE</a>
+      </div>
+    </footer>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>
